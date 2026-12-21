@@ -5,6 +5,7 @@ using System.Drawing.Imaging;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using FlashCap;
@@ -12,87 +13,134 @@ using FlashCap.Devices;
 
 namespace Kvanity
 {
+    public enum CameraKind
+    {
+        /// <summary>Windows'un kendi kamera altyapisi (MediaCapture) – Kamera uygulamasi, Skype, Teams bunu kullanir.</summary>
+        Windows,
+        /// <summary>FlashCap uzerinden Media Foundation / DirectShow (yedek).</summary>
+        FlashCap,
+    }
+
     public sealed class CameraInfo
     {
+        public CameraKind Kind;
+        public string Name;
+        // Windows
+        public string GroupId;
+        public string SourceId;
+        // FlashCap
         public CaptureDeviceDescriptor Descriptor;
 
         public string Backend
         {
             get
             {
+                if (Kind == CameraKind.Windows) return "Windows Kamera";
                 switch (Descriptor.DeviceType)
                 {
-                    case DeviceTypes.MediaFoundation: return "Media Foundation";
-                    case DeviceTypes.DirectShow: return "DirectShow";
-                    case DeviceTypes.VideoForWindows: return "VFW (eski)";
-                    default: return Descriptor.DeviceType.ToString();
+                    case DeviceTypes.MediaFoundation: return "Yedek: Media Foundation";
+                    case DeviceTypes.DirectShow: return "Yedek: DirectShow";
+                    case DeviceTypes.VideoForWindows: return "Yedek: VFW";
+                    default: return "Yedek: " + Descriptor.DeviceType;
                 }
             }
         }
 
-        public override string ToString() => Descriptor.Name + "   [" + Backend + "]";
+        public override string ToString() => Name + "   [" + Backend + "]";
     }
 
     public sealed class FormatInfo
     {
+        // FlashCap
         public VideoCharacteristics Characteristics;
+        // Windows: hedef cozunurluk (0 = otomatik ~1280x720)
+        public int TargetWidth, TargetHeight;
+        public string Label;
+
         public override string ToString()
         {
+            if (Label != null) return Label;
             var c = Characteristics;
             string pf = c.PixelFormat == PixelFormats.JPEG ? "MJPEG" : c.PixelFormat.ToString();
             return $"{c.Width}×{c.Height}  {CameraScanner.Fps(c):0.#} fps  {pf}";
         }
     }
 
+    internal interface ICaptureBackend
+    {
+        Task StopAsync();
+    }
+
+    public sealed class CameraAccessDeniedException : Exception
+    {
+        public CameraAccessDeniedException(Exception inner)
+            : base("Windows bu uygulamanın kameraya erişmesini engelliyor (gizlilik ayarı).", inner) { }
+    }
+
     /// <summary>
     /// Kameradan kare alir, QR cozumunu arka planda (birden fazla cekirdekte) yapar.
     /// Cozum yetismezse gelen kareler atlanir; kamera hic bekletilmez.
-    /// Ayrica tani bilgisi toplar: gelen/cozulebilen kare sayisi, ortalama parlaklik, son hata.
+    /// Tani bilgisi toplar: gelen/cozulebilen kare sayisi, ortalama parlaklik, son hata.
     /// </summary>
     public sealed class CameraScanner : IDisposable
     {
-        /// <summary>
-        /// Tum kameralari Media Foundation (Windows 10/11'in modern kamera altyapisi; Skype,
-        /// Kamera uygulamasi vb. bunu kullanir) ve DirectShow uzerinden listeler.
-        /// Ayni kamera iki kez gorunebilir; biri calismazsa digeri denenir.
-        /// </summary>
-        public static List<CameraInfo> ListCameras(out string errors)
+        // =====================================================================
+        //  Kamera listeleme
+        // =====================================================================
+
+        public static async Task<List<CameraInfo>> ListCamerasAsync(StringBuilder log)
         {
-            var list = new List<CaptureDeviceDescriptor>();
-            var errs = new List<string>();
+            var result = new List<CameraInfo>();
 
-            try { list.AddRange(new MediaFoundationDevices().EnumerateDescriptors()); }
-            catch (Exception ex) { errs.Add("Media Foundation: " + ex.Message); }
-
-            try { list.AddRange(new DirectShowDevices().EnumerateDescriptors()); }
-            catch (Exception ex) { errs.Add("DirectShow: " + ex.Message); }
-
-            bool anyModern = list.Any(d => d.Characteristics.Any(Usable));
-            if (!anyModern)
+            // 1) Windows MediaCapture (ayri metotta: API yoksa yalnizca bu kisim basarisiz olur)
+            try
             {
-                // Son care: eski VFW ve platform varsayilani
-                try { list.AddRange(new VideoForWindowsDevices().EnumerateDescriptors()); }
-                catch (Exception ex) { errs.Add("VFW: " + ex.Message); }
-                if (list.Count == 0)
-                {
-                    try { list.AddRange(new CaptureDevices().EnumerateDescriptors()); }
-                    catch (Exception ex) { errs.Add(ex.Message); }
-                }
+                await ListWindowsCamerasAsync(result, log);
+            }
+            catch (Exception ex)
+            {
+                log?.AppendLine("  Windows kamera listesi alınamadı: " + ex.GetType().Name + ": " + ex.Message);
             }
 
-            errors = string.Join("; ", errs);
-            return list
+            // 2) Yedek: FlashCap (Media Foundation, DirectShow)
+            var fc = new List<CaptureDeviceDescriptor>();
+            try { fc.AddRange(new MediaFoundationDevices().EnumerateDescriptors()); }
+            catch (Exception ex) { log?.AppendLine("  Media Foundation: " + ex.Message); }
+            try { fc.AddRange(new DirectShowDevices().EnumerateDescriptors()); }
+            catch (Exception ex) { log?.AppendLine("  DirectShow: " + ex.Message); }
+            if (result.Count == 0 && fc.Count == 0)
+            {
+                try { fc.AddRange(new CaptureDevices().EnumerateDescriptors()); }
+                catch (Exception ex) { log?.AppendLine("  Varsayılan: " + ex.Message); }
+            }
+            foreach (var d in fc)
+                log?.AppendLine($"  Yedek aygıt: {d.Name} [{d.DeviceType}] – {d.Characteristics.Count(Usable)} biçim");
+
+            result.AddRange(fc
                 .Where(d => d.Characteristics.Any(Usable))
                 .OrderBy(d => d.DeviceType == DeviceTypes.MediaFoundation ? 0 : d.DeviceType == DeviceTypes.DirectShow ? 1 : 2)
-                .ThenBy(d => d.Name)
-                .Select(d => new CameraInfo { Descriptor = d })
-                .ToList();
+                .Select(d => new CameraInfo { Kind = CameraKind.FlashCap, Name = d.Name, Descriptor = d }));
+            return result;
         }
+
+        /// <summary>Windows API'si olmayan sistemde yalnizca bu cagri basarisiz olur (JIT burada patlar).</summary>
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        private static Task ListWindowsCamerasAsync(List<CameraInfo> result, StringBuilder log) => WinRtCapture.ListAsync(result, log);
 
         private static bool Usable(VideoCharacteristics c) => c.PixelFormat != PixelFormats.Unknown && c.Width > 0 && c.Height > 0;
 
         public static List<FormatInfo> ListFormats(CameraInfo cam)
         {
+            if (cam.Kind == CameraKind.Windows)
+            {
+                return new List<FormatInfo>
+                {
+                    new FormatInfo { Label = "Otomatik (≈1280×720)" },
+                    new FormatInfo { Label = "640×480", TargetWidth = 640, TargetHeight = 480 },
+                    new FormatInfo { Label = "1280×720", TargetWidth = 1280, TargetHeight = 720 },
+                    new FormatInfo { Label = "1920×1080", TargetWidth = 1920, TargetHeight = 1080 },
+                };
+            }
             return cam.Descriptor.Characteristics
                 .Where(Usable)
                 .GroupBy(c => (c.Width, c.Height, c.PixelFormat, Fps: Math.Round(Fps(c), 1)))
@@ -106,10 +154,7 @@ namespace Kvanity
         public static double Fps(VideoCharacteristics c) =>
             c.FramesPerSecond.Denominator == 0 ? 0 : (double)c.FramesPerSecond.Numerator / c.FramesPerSecond.Denominator;
 
-        /// <summary>
-        /// QR okumak icin makul varsayilan: 1280x720 civari, en az 15 fps.
-        /// Sikistirilmamis formatlar (YUYV/NV12) MJPEG'e tercih edilir: daha az bozulma, cozum hatasi yok.
-        /// </summary>
+        /// <summary>QR icin makul varsayilan: 1280x720 civari, en az 15 fps, sikistirilmamis tercihli.</summary>
         public static int PickDefaultFormat(List<FormatInfo> formats, ICollection<int> exclude = null)
         {
             int best = -1;
@@ -117,6 +162,7 @@ namespace Kvanity
             for (int i = 0; i < formats.Count; i++)
             {
                 if (exclude != null && exclude.Contains(i)) continue;
+                if (formats[i].Label != null) return i;          // Windows: "Otomatik"
                 var c = formats[i].Characteristics;
                 double px = c.Width * (double)c.Height;
                 double score = -Math.Abs(Math.Log(px / (1280.0 * 720.0)));
@@ -131,10 +177,17 @@ namespace Kvanity
             return best;
         }
 
-        private CaptureDevice _device;
+        // =====================================================================
+        //  Calisma
+        // =====================================================================
+
+        private CaptureDevice _fcDevice;
+        private ICaptureBackend _win;
+
         private int _previewBusy;
         private long _lastPreviewTicks;
         private volatile bool _running;
+        internal bool Running => _running;
         private readonly QrDecoder[] _decoders;
         private readonly Stack<int> _freeDecoders = new Stack<int>();
 
@@ -148,9 +201,10 @@ namespace Kvanity
         public long FramesDecoded;       // goruntuye cevrilebilen kareler
         public long FramesFailed;        // goruntuye cevrilemeyen kareler
         public long FramesRepaired;      // Huffman tablosu eklenerek kurtarilan MJPEG kareleri
-        public volatile int LastBrightness = -1;   // 0-255, son karenin ortalama parlakligi
+        public volatile int LastBrightness = -1;   // 0-255
         public volatile string LastError;
         public volatile string LastFrameInfo;
+        public string StartInfo;         // acilista secilen gercek bicim / mod
 
         public CameraScanner()
         {
@@ -163,40 +217,81 @@ namespace Kvanity
         {
             await StopAsync();
             _running = true;
-            PixelBufferArrivedDelegate handler = OnFrame;
-            // UI (STA) is parcaciginda acilir: bazi DirectShow/VFW suruculeri bunu bekler
-            _device = await cam.Descriptor.OpenAsync(fmt.Characteristics, handler);
-            await _device.StartAsync();
+            if (cam.Kind == CameraKind.Windows) await StartWindowsAsync(cam, fmt);
+            else await StartFlashCapAsync(cam, fmt);
         }
 
-        public async Task StopAsync()
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        private Task StartWindowsAsync(CameraInfo cam, FormatInfo fmt)
         {
-            _running = false;
-            var d = _device;
-            _device = null;
-            if (d != null)
+            var w = new WinRtCapture(this);
+            _win = w;
+            return w.StartAsync(cam, fmt);
+        }
+
+        internal void CountFrame() => Interlocked.Increment(ref FramesSeen);
+        internal void CountFailed() => Interlocked.Increment(ref FramesFailed);
+
+        internal void ProcessBgra(byte[] pixels, int w, int h, int slot, bool wantPreview)
+        {
+            Bitmap bmp = null;
+            try
             {
-                try { await d.StopAsync().ConfigureAwait(false); } catch { }
-                try { d.Dispose(); } catch { }
+                if (w <= 0 || h <= 0 || pixels.Length < w * h * 4) throw new InvalidOperationException($"Geçersiz kare boyutu {w}×{h}, {pixels.Length} bayt");
+                int stride = pixels.Length / h;
+                bmp = new Bitmap(w, h, PixelFormat.Format24bppRgb);
+                var dd = bmp.LockBits(new Rectangle(0, 0, w, h), ImageLockMode.WriteOnly, PixelFormat.Format24bppRgb);
+                long sum = 0, count = 0;
+                try
+                {
+                    var drow = new byte[dd.Stride];
+                    for (int y = 0; y < h; y++)
+                    {
+                        int si = y * stride;
+                        bool sample = (y & 7) == 0;
+                        for (int x = 0, di = 0; x < w; x++, si += 4, di += 3)
+                        {
+                            byte b = pixels[si], g = pixels[si + 1], r = pixels[si + 2];
+                            drow[di] = b; drow[di + 1] = g; drow[di + 2] = r;
+                            if (sample && (x & 7) == 0) { sum += (r * 299 + g * 587 + b * 114) / 1000; count++; }
+                        }
+                        Marshal.Copy(drow, 0, dd.Scan0 + y * dd.Stride, drow.Length);
+                    }
+                }
+                finally { bmp.UnlockBits(dd); }
+                LastBrightness = count == 0 ? 0 : (int)(sum / count);
+                LastFrameInfo = $"{w}×{h}";
+                Interlocked.Increment(ref FramesDecoded);
+                bmp = Deliver(bmp, slot, wantPreview);
+            }
+            catch (Exception ex)
+            {
+                Interlocked.Increment(ref FramesFailed);
+                LastError = ex.Message;
+            }
+            finally
+            {
+                bmp?.Dispose();
+                EndFrame(slot, wantPreview);
             }
         }
 
-        private void OnFrame(PixelBufferScope scope)
+        // ---------------- FlashCap (yedek) ----------------
+
+        private async Task StartFlashCapAsync(CameraInfo cam, FormatInfo fmt)
+        {
+            PixelBufferArrivedDelegate handler = OnFlashCapFrame;
+            // UI (STA) is parcaciginda acilir: bazi DirectShow/VFW suruculeri bunu bekler
+            _fcDevice = await cam.Descriptor.OpenAsync(fmt.Characteristics, handler);
+            await _fcDevice.StartAsync();
+            StartInfo = $"{cam.Backend}, {fmt}";
+        }
+
+        private void OnFlashCapFrame(PixelBufferScope scope)
         {
             if (!_running) { scope.ReleaseNow(); return; }
-            long seen = Interlocked.Increment(ref FramesSeen);
-
-            int slot = -1;
-            // On izleme en fazla ~15 fps: arayuzu bogmamak icin
-            long now = Environment.TickCount;
-            bool wantPreview = now - Interlocked.Read(ref _lastPreviewTicks) >= 66
-                               && Interlocked.CompareExchange(ref _previewBusy, 1, 0) == 0;
-            if (wantPreview) Interlocked.Exchange(ref _lastPreviewTicks, now);
-            lock (_freeDecoders)
-            {
-                if (_freeDecoders.Count > 0) slot = _freeDecoders.Pop();
-            }
-            if (slot < 0 && !wantPreview) { scope.ReleaseNow(); return; }
+            Interlocked.Increment(ref FramesSeen);
+            if (!TryBeginFrame(out int slot, out bool wantPreview)) { scope.ReleaseNow(); return; }
 
             byte[] image;
             try
@@ -205,10 +300,9 @@ namespace Kvanity
             }
             catch (Exception ex)
             {
-                if (slot >= 0) lock (_freeDecoders) _freeDecoders.Push(slot);
-                if (wantPreview) Interlocked.Exchange(ref _previewBusy, 0);
                 Interlocked.Increment(ref FramesFailed);
                 LastError = "Kare kopyalanamadı: " + ex.Message;
+                EndFrame(slot, wantPreview);
                 return;
             }
             finally
@@ -216,33 +310,18 @@ namespace Kvanity
                 scope.ReleaseNow();
             }
 
-            Task.Run(() => Process(image, slot, wantPreview));
+            Task.Run(() => ProcessEncoded(image, slot, wantPreview));
         }
 
-        private void Process(byte[] image, int slot, bool wantPreview)
+        private void ProcessEncoded(byte[] image, int slot, bool wantPreview)
         {
             Bitmap bmp = null;
             try
             {
                 bmp = LoadFrame(image);
-                if (bmp == null)
-                {
-                    Interlocked.Increment(ref FramesFailed);
-                    return;
-                }
+                if (bmp == null) { Interlocked.Increment(ref FramesFailed); return; }
                 Interlocked.Increment(ref FramesDecoded);
-
-                if (slot >= 0 && _running)
-                {
-                    string text = _decoders[slot].Decode(bmp);
-                    if (text != null && _running) QrDecoded?.Invoke(text);
-                }
-
-                if (wantPreview && _running)
-                {
-                    var p = Preview;
-                    if (p != null) { p(bmp); bmp = null; }
-                }
+                bmp = Deliver(bmp, slot, wantPreview);
             }
             catch (Exception ex)
             {
@@ -251,8 +330,7 @@ namespace Kvanity
             finally
             {
                 bmp?.Dispose();
-                if (slot >= 0) lock (_freeDecoders) _freeDecoders.Push(slot);
-                if (wantPreview) Interlocked.Exchange(ref _previewBusy, 0);
+                EndFrame(slot, wantPreview);
             }
         }
 
@@ -279,11 +357,10 @@ namespace Kvanity
                 LastError = $"Kare görüntüye çevrilemedi ({kind}, {data.Length} bayt): {err}";
                 return null;
             }
-
             using (src)
             {
                 LastFrameInfo = $"{src.Width}×{src.Height} {src.PixelFormat}";
-                return ToOpaque24(src, out int brightness);
+                return ToOpaque24(src);
             }
         }
 
@@ -294,10 +371,7 @@ namespace Kvanity
             {
                 using (var ms = new MemoryStream(data))
                 using (var img = Image.FromStream(ms, false, true))
-                {
-                    // Akistan bagimsiz kopya
                     return new Bitmap(img);
-                }
             }
             catch (Exception ex)
             {
@@ -307,7 +381,7 @@ namespace Kvanity
         }
 
         /// <summary>Alfa kanalini yok sayarak 24 bit kopya olusturur, ortalama parlakligi hesaplar.</summary>
-        private Bitmap ToOpaque24(Bitmap src, out int brightness)
+        private Bitmap ToOpaque24(Bitmap src)
         {
             int w = src.Width, h = src.Height;
             var rect = new Rectangle(0, 0, w, h);
@@ -337,9 +411,61 @@ namespace Kvanity
                 src.UnlockBits(sd);
                 dst.UnlockBits(dd);
             }
-            brightness = count == 0 ? 0 : (int)(sum / count);
-            LastBrightness = brightness;
+            LastBrightness = count == 0 ? 0 : (int)(sum / count);
             return dst;
+        }
+
+        // ---------------- Ortak ----------------
+
+        /// <summary>Bu kare islenecek mi? (bos cozucu veya on izleme sirasi varsa)</summary>
+        internal bool TryBeginFrame(out int slot, out bool wantPreview)
+        {
+            slot = -1;
+            // On izleme en fazla ~15 fps: arayuzu bogmamak icin
+            long now = Environment.TickCount;
+            wantPreview = now - Interlocked.Read(ref _lastPreviewTicks) >= 66
+                          && Interlocked.CompareExchange(ref _previewBusy, 1, 0) == 0;
+            if (wantPreview) Interlocked.Exchange(ref _lastPreviewTicks, now);
+            lock (_freeDecoders)
+            {
+                if (_freeDecoders.Count > 0) slot = _freeDecoders.Pop();
+            }
+            return slot >= 0 || wantPreview;
+        }
+
+        internal void EndFrame(int slot, bool wantPreview)
+        {
+            if (slot >= 0) lock (_freeDecoders) _freeDecoders.Push(slot);
+            if (wantPreview) Interlocked.Exchange(ref _previewBusy, 0);
+        }
+
+        /// <summary>QR cozer ve on izlemeye verir. Sahiplik devredildiyse null doner.</summary>
+        private Bitmap Deliver(Bitmap bmp, int slot, bool wantPreview)
+        {
+            if (slot >= 0 && _running)
+            {
+                string text = _decoders[slot].Decode(bmp);
+                if (text != null && _running) QrDecoded?.Invoke(text);
+            }
+            if (wantPreview && _running)
+            {
+                var p = Preview;
+                if (p != null) { p(bmp); return null; }
+            }
+            return bmp;
+        }
+
+        public async Task StopAsync()
+        {
+            _running = false;
+            var w = _win; _win = null;
+            var d = _fcDevice; _fcDevice = null;
+            if (w != null) { try { await w.StopAsync().ConfigureAwait(false); } catch { } }
+            if (d != null)
+            {
+                try { await d.StopAsync().ConfigureAwait(false); } catch { }
+                try { d.Dispose(); } catch { }
+            }
         }
 
         public void Dispose()
