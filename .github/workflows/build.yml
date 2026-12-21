@@ -1,0 +1,22 @@
+name: build
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - name: Protokol testleri
+        run: dotnet run -c Release --project tests/ProtocolTests
+      - name: Kvanity.exe derle
+        run: dotnet build src/Kvanity/Kvanity.csproj -c Release
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Kvanity
+          path: src/Kvanity/bin/Release/net472/Kvanity.exe
