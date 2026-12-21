@@ -126,5 +126,25 @@ var rx2 = new Receiver();
 for (int i = 0; i < 20000; i++) { var b = new byte[rnd.Next(0, 80)]; rnd.NextBytes(b); rx2.Accept(i % 2 == 0 ? Base45.Encode(b) : Encoding.Latin1.GetString(b)); }
 Check(true, "20000 rastgele/cop QR metni cokmeden islendi (CRC reddi: " + rx2.CrcErrors + ")");
 
+// 8) MJPEG onarimi: Huffman tablolari cikarilmis kare, standart tablolar eklenince orijinaliyle ayni olmali
+{
+    var orig = File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "std_huffman.jpg"));
+    var stripped = new List<byte> { orig[0], orig[1] };
+    int i = 2, sosAt = -1;
+    while (i < orig.Length)
+    {
+        byte m = orig[i + 1];
+        if (m == 0xDA) { sosAt = i; break; }
+        int len = (orig[i + 2] << 8) | orig[i + 3];
+        if (m != 0xC4) stripped.AddRange(orig.Skip(i).Take(2 + len));
+        i += 2 + len;
+    }
+    stripped.AddRange(orig.Skip(sosAt));
+    var s2 = stripped.ToArray();
+    Check(Mjpeg.IsJpeg(s2) && !Mjpeg.HasHuffmanTables(s2) && Mjpeg.HasHuffmanTables(orig), "MJPEG: DHT tespiti");
+    var fixedJ = Mjpeg.InsertStandardHuffmanTables(s2);
+    Check(fixedJ != null && fixedJ.SequenceEqual(orig), $"MJPEG: standart Huffman tablolari eklenince kare orijinaliyle bayt bayt ayni ({orig.Length} B)");
+}
+
 Console.WriteLine(failures == 0 ? "\nTUM TESTLER GECTI" : $"\n{failures} TEST BASARISIZ");
 return failures == 0 ? 0 : 1;

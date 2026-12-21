@@ -5,6 +5,8 @@ using System.IO;
 using System.Linq;
 using System.Media;
 using System.Text;
+using System.Threading;
+using Timer = System.Windows.Forms.Timer;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 using ZXing.QrCode.Internal;
@@ -59,6 +61,16 @@ namespace Kvanity
         private DateTime _rateStamp = DateTime.UtcNow;
         private double _qrRate;
         private bool _camRunning;
+
+        // Kamera izleme / otomatik yedege gecme
+        private List<(CameraInfo Cam, FormatInfo Fmt)> _camAttempts = new List<(CameraInfo, FormatInfo)>();
+        private int _camAttempt;
+        private DateTime _camStart;
+        private bool _camChecked, _camSwitching, _camHelpShown;
+        private string _camProblem;
+        private long _camFramesPrev;
+        private double _camFps;
+        private readonly List<string> _camLog = new List<string>();
 
         private static readonly (string Label, int Size)[] Densities =
         {
@@ -580,7 +592,7 @@ namespace Kvanity
             _btnResetRecv = new Button { Text = "Sıfırla", AutoSize = true };
             missRow.Controls.Add(_txtMissing, 0, 0);
             missRow.Controls.Add(_btnResetRecv, 1, 0);
-            _lblStats = new Label { AutoSize = true, Dock = DockStyle.Fill, ForeColor = Color.DimGray, Margin = new Padding(0, 4, 0, 8) };
+            _lblStats = new Label { AutoSize = true, Dock = DockStyle.Fill, ForeColor = Color.DimGray, Margin = new Padding(0, 4, 0, 8), MaximumSize = new Size(560, 0) };
 
             var recvLbl = new Label { Text = "Alınanlar:", AutoSize = true, Dock = DockStyle.Fill, Font = new Font(Font, FontStyle.Bold) };
             _lstReceived = new ListBox { Dock = DockStyle.Fill, IntegralHeight = false, Height = 120 };
@@ -627,7 +639,9 @@ namespace Kvanity
             try
             {
                 Cursor = Cursors.WaitCursor;
-                foreach (var c in CameraScanner.ListCameras()) _cmbCamera.Items.Add(c);
+                var cams = CameraScanner.ListCameras(out string errs);
+                foreach (var c in cams) _cmbCamera.Items.Add(c);
+                if (!string.IsNullOrEmpty(errs)) _camLog.Add("Listeleme: " + errs);
             }
             catch (Exception ex)
             {
@@ -664,30 +678,144 @@ namespace Kvanity
                 MessageBox.Show(this, "Kamera ve çözünürlük seçin.", "Kvanity");
                 return;
             }
+
+            // Secilen ayar calismazsa sirayla denenecek alternatifler:
+            // 1) ayni kamera, diger altyapi (Media Foundation <-> DirectShow)
+            // 2) ayni kamera, farkli goruntu formati (MJPEG <-> sikistirilmamis)
+            _camAttempts = new List<(CameraInfo, FormatInfo)> { (cam, fmt) };
+            foreach (var other in _cmbCamera.Items.OfType<CameraInfo>())
+            {
+                if (other == cam || other.Descriptor.Name != cam.Descriptor.Name) continue;
+                var f = CameraScanner.ListFormats(other);
+                int i = CameraScanner.PickDefaultFormat(f);
+                if (i >= 0) _camAttempts.Add((other, f[i]));
+            }
+            foreach (var c in _camAttempts.Select(a => a.Cam).Distinct().ToList())
+            {
+                var f = CameraScanner.ListFormats(c);
+                bool usedJpeg = _camAttempts.Any(a => a.Cam == c && a.Fmt.Characteristics.PixelFormat == FlashCap.PixelFormats.JPEG);
+                var excl = new HashSet<int>(Enumerable.Range(0, f.Count).Where(k =>
+                    (f[k].Characteristics.PixelFormat == FlashCap.PixelFormats.JPEG) == usedJpeg));
+                int i = CameraScanner.PickDefaultFormat(f, excl);
+                if (i >= 0) _camAttempts.Add((c, f[i]));
+            }
+            _camAttempt = 0;
+            _camHelpShown = false;
+            _camLog.Clear();
+            await StartAttempt();
+        }
+
+        private async Task StartAttempt()
+        {
+            var (cam, fmt) = _camAttempts[_camAttempt];
             _btnCam.Enabled = false;
+            _camSwitching = true;
             try
             {
-                _scanner?.Dispose();
-                _scanner = new CameraScanner();
-                _scanner.QrDecoded += text => BeginInvokeSafe(() => OnQr(text));
-                _scanner.Preview += bmp => BeginInvokeSafe(() =>
+                var old = _scanner;
+                _scanner = null;
+                if (old != null) await Task.Run(() => old.Dispose());
+
+                var sc = new CameraScanner();
+                sc.QrDecoded += text => BeginInvokeSafe(() => OnQr(text));
+                sc.Preview += bmp => BeginInvokeSafe(() =>
                 {
-                    if (!_camRunning) { bmp.Dispose(); return; }
-                    var old = _picCam.Image;
+                    if (!_camRunning || _scanner != sc) { bmp.Dispose(); return; }
+                    var oldImg = _picCam.Image;
                     _picCam.Image = bmp;
-                    old?.Dispose();
+                    oldImg?.Dispose();
                 }, bmp);
-                await _scanner.StartAsync(cam, fmt);
+                _scanner = sc;
+                _camLog.Add($"Deneme {_camAttempt + 1}: {cam} – {fmt}");
+                await sc.StartAsync(cam, fmt);
+
                 _camRunning = true;
+                _camStart = DateTime.UtcNow;
+                _camChecked = false;
+                _camProblem = null;
+                _camFramesPrev = 0;
                 _btnCam.Text = "■  KAMERAYI DURDUR";
                 _cmbCamera.Enabled = _cmbFormat.Enabled = _btnRefreshCams.Enabled = false;
-                _lblSeen.Text = "Kamerayı gönderen ekrandaki QR koda tutun…";
+                _lblSeen.Text = "Kamera açılıyor…";
+                ShowAttemptInCombos(cam, fmt);
             }
             catch (Exception ex)
             {
-                MessageBox.Show(this, "Kamera açılamadı:\n" + ex.Message + "\n\nBaşka bir çözünürlük deneyin veya kamerayı kullanan diğer uygulamaları kapatın.", "Kvanity", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                _camLog.Add("  açılamadı: " + ex.Message);
+                if (_camAttempt + 1 < _camAttempts.Count)
+                {
+                    _camAttempt++;
+                    _camSwitching = false;
+                    await StartAttempt();
+                    return;
+                }
+                _camRunning = false;
+                _scanner?.Dispose();
+                _scanner = null;
+                _cmbCamera.Enabled = _cmbFormat.Enabled = _btnRefreshCams.Enabled = true;
+                _btnCam.Text = "▶  KAMERAYI BAŞLAT";
+                MessageBox.Show(this, "Kamera açılamadı:\n" + ex.Message + "\n\n" + CameraHelpText(), "Kvanity", MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
-            finally { _btnCam.Enabled = true; }
+            finally
+            {
+                _camSwitching = false;
+                _btnCam.Enabled = true;
+            }
+        }
+
+        private void ShowAttemptInCombos(CameraInfo cam, FormatInfo fmt)
+        {
+            if (_cmbCamera.SelectedItem != cam) _cmbCamera.SelectedItem = cam;   // bicim listesi yeniden dolar
+            var match = _cmbFormat.Items.OfType<FormatInfo>().FirstOrDefault(f => f.ToString() == fmt.ToString());
+            if (match != null) _cmbFormat.SelectedItem = match;
+        }
+
+        private static string CameraHelpText() =>
+            "Kontrol edin:\n" +
+            "1) Windows Ayarlar → Gizlilik ve güvenlik → Kamera:\n" +
+            "     • “Kamera erişimi” AÇIK\n" +
+            "     • “Masaüstü uygulamalarının kameranıza erişmesine izin ver” AÇIK\n" +
+            "2) Skype, Teams, Zoom gibi kamerayı kullanan programları tamamen kapatın.\n" +
+            "3) Kamera listesinde aynı kameranın diğer satırını ([Media Foundation] / [DirectShow])\n" +
+            "   ve farklı bir çözünürlüğü elle deneyin.\n" +
+            "4) Dizüstü bilgisayarda kamera kapağı / klavyedeki kamera kapatma tuşu kapalı olmasın.";
+
+        /// <summary>Kamera acildiktan birkac saniye sonra goruntunun gercekten geldigini denetler.</summary>
+        private void CheckCameraHealth(DateTime now)
+        {
+            var sc = _scanner;
+            if (sc == null || !_camRunning || _camSwitching || _camChecked) return;
+            if ((now - _camStart).TotalSeconds < 4) return;
+            _camChecked = true;
+
+            string problem = null;
+            if (Interlocked.Read(ref sc.FramesSeen) == 0)
+                problem = "Kameradan hiç görüntü gelmiyor";
+            else if (Interlocked.Read(ref sc.FramesDecoded) == 0)
+                problem = "Kamera görüntüsü çözülemiyor (" + (sc.LastError ?? "bilinmeyen hata") + ")";
+            else if (sc.LastBrightness >= 0 && sc.LastBrightness < 8)
+                problem = "Kamera görüntüsü tamamen siyah";
+
+            if (problem == null) { _camProblem = null; return; }
+            _camLog.Add("  sorun: " + problem);
+
+            if (_camAttempt + 1 < _camAttempts.Count)
+            {
+                _camAttempt++;
+                var next = _camAttempts[_camAttempt];
+                _lblSeen.Text = problem + " → " + next.Cam.Backend + " / " + next.Fmt + " deneniyor…";
+                _ = StartAttempt();
+                return;
+            }
+
+            _camProblem = problem;
+            if (!_camHelpShown)
+            {
+                _camHelpShown = true;
+                BeginInvokeSafe(() => MessageBox.Show(this,
+                    problem + ".\n\nDenenen ayarlar:\n" + string.Join("\n", _camLog) + "\n\n" + CameraHelpText(),
+                    "Kvanity – Kamera", MessageBoxButtons.OK, MessageBoxIcon.Warning));
+            }
         }
 
         private async Task StopCamera()
@@ -703,6 +831,7 @@ namespace Kvanity
             var old = _picCam.Image;
             _picCam.Image = null;
             old?.Dispose();
+            _camProblem = null;
             _lblSeen.Text = "Kamera kapalı";
             _lblSeen.BackColor = Color.Gainsboro;
         }
@@ -757,12 +886,32 @@ namespace Kvanity
             var now = DateTime.UtcNow;
             if ((now - _rateStamp).TotalSeconds >= 1)
             {
-                _qrRate = (_qrCount - _qrCountShown) / (now - _rateStamp).TotalSeconds;
+                double dt = (now - _rateStamp).TotalSeconds;
+                _qrRate = (_qrCount - _qrCountShown) / dt;
                 _qrCountShown = _qrCount;
+                var scn = _scanner;
+                if (scn != null)
+                {
+                    long fs = Interlocked.Read(ref scn.FramesSeen);
+                    _camFps = (fs - _camFramesPrev) / dt;
+                    _camFramesPrev = fs;
+                }
                 _rateStamp = now;
             }
 
-            if (_camRunning)
+            CheckCameraHealth(now);
+
+            if (_camRunning && _camProblem != null)
+            {
+                _lblSeen.Text = "⚠ " + _camProblem + " – kamera ayarlarını kontrol edin";
+                _lblSeen.BackColor = Color.FromArgb(245, 170, 160);
+            }
+            else if (_camRunning && !_camSwitching && (now - _camStart).TotalSeconds < 4 && _scanner != null && Interlocked.Read(ref _scanner.FramesDecoded) == 0)
+            {
+                _lblSeen.Text = "Kamera açılıyor…";
+                _lblSeen.BackColor = Color.Gainsboro;
+            }
+            else if (_camRunning && !_camSwitching)
             {
                 if ((now - _lastNewFrame).TotalMilliseconds < 400)
                 {
@@ -803,8 +952,18 @@ namespace Kvanity
             }
 
             string err = _receiver.VerifyFailures > 0 ? $"   •   Doğrulama hatası: {_receiver.VerifyFailures} ({_receiver.LastError})" : "";
+            string cam = "";
+            var sc = _scanner;
+            if (sc != null && _camRunning)
+            {
+                cam = $"\nKamera: {_camFps:0} fps, {Interlocked.Read(ref sc.FramesDecoded)} görüntü" +
+                      (sc.LastBrightness >= 0 ? $", parlaklık {sc.LastBrightness}" : "") +
+                      (sc.LastFrameInfo != null ? $", {sc.LastFrameInfo}" : "") +
+                      (Interlocked.Read(ref sc.FramesRepaired) > 0 ? ", MJPEG onarıldı" : "") +
+                      (Interlocked.Read(ref sc.FramesFailed) > 0 ? $"\nÇözülemeyen kare: {Interlocked.Read(ref sc.FramesFailed)} – {sc.LastError}" : "");
+            }
             _lblStats.Text = $"Okunan QR: {_qrRate:0.0}/sn   •   Bozuk kare (CRC): {_receiver.CrcErrors}" +
-                             (s != null ? $"   •   Tekrar: {s.Duplicates}" : "") + err;
+                             (s != null ? $"   •   Tekrar: {s.Duplicates}" : "") + err + cam;
         }
 
         private ReceivedItem SelectedItem => _lstReceived.SelectedItem as ReceivedItem;
