@@ -133,7 +133,7 @@ namespace Kvanity
             {
                 if (frame == null) return;
                 _o.CountFrame();
-                if (!_o.TryBeginFrame(out int slot, out bool wantPreview)) return;
+                if (!_o.TryBeginFrame(out int slot)) return;
 
                 byte[] pixels = null;
                 int w = 0, h = 0;
@@ -163,11 +163,11 @@ namespace Kvanity
                 {
                     _o.CountFailed();
                     _o.LastError = "Kare okunamadı: " + ex.Message;
-                    _o.EndFrame(slot, wantPreview);
+                    _o.EndFrame(slot);
                     return;
                 }
 
-                Task.Run(() => _o.ProcessBgra(pixels, w, h, slot, wantPreview));
+                Task.Run(() => _o.ProcessBgra(pixels, w, h, slot));
             }
         }
 

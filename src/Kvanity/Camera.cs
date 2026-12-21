@@ -19,6 +19,8 @@ namespace Kvanity
         Windows,
         /// <summary>FlashCap uzerinden Media Foundation / DirectShow (yedek).</summary>
         FlashCap,
+        /// <summary>Test: KVANITY_TEST_CAMERA ortam degiskenindeki klasorden resim okur.</summary>
+        TestFolder,
     }
 
     public sealed class CameraInfo
@@ -36,6 +38,7 @@ namespace Kvanity
             get
             {
                 if (Kind == CameraKind.Windows) return "Windows Kamera";
+                if (Kind == CameraKind.TestFolder) return "Test klasörü";
                 switch (Descriptor.DeviceType)
                 {
                     case DeviceTypes.MediaFoundation: return "Yedek: Media Foundation";
@@ -92,6 +95,10 @@ namespace Kvanity
         {
             var result = new List<CameraInfo>();
 
+            string testDir = Environment.GetEnvironmentVariable("KVANITY_TEST_CAMERA");
+            if (!string.IsNullOrEmpty(testDir) && Directory.Exists(testDir))
+                result.Add(new CameraInfo { Kind = CameraKind.TestFolder, Name = "Test: " + testDir, GroupId = testDir });
+
             // 1) Windows MediaCapture (ayri metotta: API yoksa yalnizca bu kisim basarisiz olur)
             try
             {
@@ -131,6 +138,8 @@ namespace Kvanity
 
         public static List<FormatInfo> ListFormats(CameraInfo cam)
         {
+            if (cam.Kind == CameraKind.TestFolder)
+                return new List<FormatInfo> { new FormatInfo { Label = "Dosyalar, 15 fps" } };
             if (cam.Kind == CameraKind.Windows)
             {
                 return new List<FormatInfo>
@@ -184,8 +193,7 @@ namespace Kvanity
         private CaptureDevice _fcDevice;
         private ICaptureBackend _win;
 
-        private int _previewBusy;
-        private long _lastPreviewTicks = long.MinValue / 2;
+        private Bitmap _latest;   // on izleme icin en son kare (arayuz TakeLatestFrame ile alir)
         private volatile bool _running;
         internal bool Running => _running;
         private readonly QrDecoder[] _decoders;
@@ -193,8 +201,11 @@ namespace Kvanity
 
         /// <summary>Cozulmus QR metni (arka plan is parcaciginda cagrilir).</summary>
         public event Action<string> QrDecoded;
-        /// <summary>On izleme karesi (arka plan is parcaciginda; alan bitmap'i sahiplenir).</summary>
-        public event Action<Bitmap> Preview;
+        /// <summary>
+        /// En son islenen kareyi alir (sahiplik cagirana gecer); yeni kare yoksa null.
+        /// Arayuz bunu bir zamanlayiciyla cagirir: zaman hesabi / bayrak yok, takilamaz.
+        /// </summary>
+        public Bitmap TakeLatestFrame() => Interlocked.Exchange(ref _latest, null);
 
         // ---- Tani bilgileri ----
         public long FramesSeen;          // kameradan gelen tum kareler
@@ -218,6 +229,7 @@ namespace Kvanity
             await StopAsync();
             _running = true;
             if (cam.Kind == CameraKind.Windows) await StartWindowsAsync(cam, fmt);
+            else if (cam.Kind == CameraKind.TestFolder) StartTestFolder(cam.GroupId);
             else await StartFlashCapAsync(cam, fmt);
         }
 
@@ -232,7 +244,7 @@ namespace Kvanity
         internal void CountFrame() => Interlocked.Increment(ref FramesSeen);
         internal void CountFailed() => Interlocked.Increment(ref FramesFailed);
 
-        internal void ProcessBgra(byte[] pixels, int w, int h, int slot, bool wantPreview)
+        internal void ProcessBgra(byte[] pixels, int w, int h, int slot)
         {
             Bitmap bmp = null;
             try
@@ -262,7 +274,7 @@ namespace Kvanity
                 LastBrightness = count == 0 ? 0 : (int)(sum / count);
                 LastFrameInfo = $"{w}×{h}";
                 Interlocked.Increment(ref FramesDecoded);
-                bmp = Deliver(bmp, slot, wantPreview);
+                bmp = Deliver(bmp, slot);
             }
             catch (Exception ex)
             {
@@ -272,8 +284,32 @@ namespace Kvanity
             finally
             {
                 bmp?.Dispose();
-                EndFrame(slot, wantPreview);
+                EndFrame(slot);
             }
+        }
+
+        // ---------------- Test klasoru ----------------
+
+        private void StartTestFolder(string dir)
+        {
+            var files = Directory.GetFiles(dir).Where(f => new[] { ".png", ".jpg", ".jpeg", ".bmp" }
+                .Contains(Path.GetExtension(f).ToLowerInvariant())).OrderBy(f => f).ToArray();
+            if (files.Length == 0) throw new InvalidOperationException("Test klasöründe resim yok: " + dir);
+            StartInfo = $"Test klasörü, {files.Length} resim";
+            var t = new Thread(() =>
+            {
+                for (int i = 0; _running; i = (i + 1) % files.Length)
+                {
+                    Interlocked.Increment(ref FramesSeen);
+                    if (TryBeginFrame(out int slot))
+                    {
+                        byte[] data = File.ReadAllBytes(files[i]);
+                        Task.Run(() => ProcessEncoded(data, slot));
+                    }
+                    Thread.Sleep(66);
+                }
+            }) { IsBackground = true, Name = "Kvanity test kamera" };
+            t.Start();
         }
 
         // ---------------- FlashCap (yedek) ----------------
@@ -291,7 +327,7 @@ namespace Kvanity
         {
             if (!_running) { scope.ReleaseNow(); return; }
             Interlocked.Increment(ref FramesSeen);
-            if (!TryBeginFrame(out int slot, out bool wantPreview)) { scope.ReleaseNow(); return; }
+            if (!TryBeginFrame(out int slot)) { scope.ReleaseNow(); return; }
 
             byte[] image;
             try
@@ -302,7 +338,7 @@ namespace Kvanity
             {
                 Interlocked.Increment(ref FramesFailed);
                 LastError = "Kare kopyalanamadı: " + ex.Message;
-                EndFrame(slot, wantPreview);
+                EndFrame(slot);
                 return;
             }
             finally
@@ -310,10 +346,10 @@ namespace Kvanity
                 scope.ReleaseNow();
             }
 
-            Task.Run(() => ProcessEncoded(image, slot, wantPreview));
+            Task.Run(() => ProcessEncoded(image, slot));
         }
 
-        private void ProcessEncoded(byte[] image, int slot, bool wantPreview)
+        private void ProcessEncoded(byte[] image, int slot)
         {
             Bitmap bmp = null;
             try
@@ -321,7 +357,7 @@ namespace Kvanity
                 bmp = LoadFrame(image);
                 if (bmp == null) { Interlocked.Increment(ref FramesFailed); return; }
                 Interlocked.Increment(ref FramesDecoded);
-                bmp = Deliver(bmp, slot, wantPreview);
+                bmp = Deliver(bmp, slot);
             }
             catch (Exception ex)
             {
@@ -330,7 +366,7 @@ namespace Kvanity
             finally
             {
                 bmp?.Dispose();
-                EndFrame(slot, wantPreview);
+                EndFrame(slot);
             }
         }
 
@@ -417,44 +453,33 @@ namespace Kvanity
 
         // ---------------- Ortak ----------------
 
-        /// <summary>Bu kare islenecek mi? (bos cozucu veya on izleme sirasi varsa)</summary>
-        internal bool TryBeginFrame(out int slot, out bool wantPreview)
+        /// <summary>Bu kare islenecek mi? (bos bir cozucu varsa)</summary>
+        internal bool TryBeginFrame(out int slot)
         {
             slot = -1;
-            // On izleme en fazla ~15 fps: arayuzu bogmamak icin
-            // Not: Environment.TickCount kullanilmaz; bilgisayar ~25 gunden uzun acik kalinca
-            // eksiye doner ve on izleme hic gosterilmezdi. Stopwatch tasmaz.
-            long now = System.Diagnostics.Stopwatch.GetTimestamp() * 1000 / System.Diagnostics.Stopwatch.Frequency;
-            wantPreview = now - Interlocked.Read(ref _lastPreviewTicks) >= 66
-                          && Interlocked.CompareExchange(ref _previewBusy, 1, 0) == 0;
-            if (wantPreview) Interlocked.Exchange(ref _lastPreviewTicks, now);
             lock (_freeDecoders)
             {
                 if (_freeDecoders.Count > 0) slot = _freeDecoders.Pop();
             }
-            return slot >= 0 || wantPreview;
+            return slot >= 0;
         }
 
-        internal void EndFrame(int slot, bool wantPreview)
+        internal void EndFrame(int slot)
         {
             if (slot >= 0) lock (_freeDecoders) _freeDecoders.Push(slot);
-            if (wantPreview) Interlocked.Exchange(ref _previewBusy, 0);
         }
 
-        /// <summary>QR cozer ve on izlemeye verir. Sahiplik devredildiyse null doner.</summary>
-        private Bitmap Deliver(Bitmap bmp, int slot, bool wantPreview)
+        /// <summary>QR cozer, sonra kareyi on izleme icin birakir. Sahiplik devredildiyse null doner.</summary>
+        private Bitmap Deliver(Bitmap bmp, int slot)
         {
             if (slot >= 0 && _running)
             {
                 string text = _decoders[slot].Decode(bmp);
                 if (text != null && _running) QrDecoded?.Invoke(text);
             }
-            if (wantPreview && _running)
-            {
-                var p = Preview;
-                if (p != null) { p(bmp); return null; }
-            }
-            return bmp;
+            if (!_running) return bmp;
+            Interlocked.Exchange(ref _latest, bmp)?.Dispose();   // arayuzun almadigi eski kare atilir
+            return null;
         }
 
         public async Task StopAsync()
@@ -474,6 +499,7 @@ namespace Kvanity
         {
             _running = false;
             try { StopAsync().Wait(3000); } catch { }
+            Interlocked.Exchange(ref _latest, null)?.Dispose();
         }
     }
 }

@@ -50,7 +50,8 @@ namespace Kvanity
         private ListBox _lstReceived;
         private TextBox _txtReceived;
         private Button _btnCopy, _btnSave;
-        private Timer _uiTimer;
+        private Timer _uiTimer, _previewTimer;
+        private long _previewShown;
         private SplitContainer _sendSplit, _recvSplit;
 
         private CameraScanner _scanner;
@@ -81,9 +82,11 @@ namespace Kvanity
             ("Çok yüksek – 800 B/kare (iyi kamera)", 800),
         };
 
+        public static readonly string AppVersion = typeof(MainForm).Assembly.GetName().Version.ToString(3);
+
         public MainForm()
         {
-            Text = "Kvanity – QR ile Ağsız Veri Transferi";
+            Text = "Kvanity " + AppVersion + " – QR ile Ağsız Veri Transferi";
             Font = new Font("Segoe UI", 9.75f);
             AutoScaleMode = AutoScaleMode.Dpi;
             AutoScaleDimensions = new SizeF(96f, 96f);
@@ -106,6 +109,10 @@ namespace Kvanity
             _sendTimer = new Timer();
             _sendTimer.Tick += (s, e) => ShowNextFrame();
 
+            _previewTimer = new Timer { Interval = 50 };
+            _previewTimer.Tick += (s, e) => ShowLatestCameraFrame();
+            _previewTimer.Start();
+
             _uiTimer = new Timer { Interval = 250 };
             _uiTimer.Tick += (s, e) => UpdateReceiveUi();
             _uiTimer.Start();
@@ -124,6 +131,7 @@ namespace Kvanity
             {
                 _sendTimer.Stop();
                 _uiTimer.Stop();
+                _previewTimer.Stop();
                 _scanner?.Dispose();
             };
 
@@ -743,13 +751,6 @@ namespace Kvanity
 
                 var sc = new CameraScanner();
                 sc.QrDecoded += text => BeginInvokeSafe(() => OnQr(text));
-                sc.Preview += bmp => BeginInvokeSafe(() =>
-                {
-                    if (!_camRunning || _scanner != sc) { bmp.Dispose(); return; }
-                    var oldImg = _picCam.Image;
-                    _picCam.Image = bmp;
-                    oldImg?.Dispose();
-                }, bmp);
                 _scanner = sc;
                 _camLog.Add($"Deneme {_camAttempt + 1}: {cam} – {fmt}");
                 _lblSeen.Text = "Kamera açılıyor: " + cam.Backend + "…";
@@ -885,7 +886,8 @@ namespace Kvanity
         private void CopyDiagnostics()
         {
             var sb = new StringBuilder();
-            sb.AppendLine("Kvanity tanı raporu – " + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"));
+            sb.AppendLine("Kvanity " + AppVersion + " tanı raporu – " + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"));
+            try { sb.AppendLine("Exe: " + Application.ExecutablePath + " (" + File.GetLastWriteTime(Application.ExecutablePath).ToString("yyyy-MM-dd HH:mm") + ")"); } catch { }
             sb.AppendLine("Windows: " + Environment.OSVersion.VersionString + (Environment.Is64BitOperatingSystem ? " 64-bit" : " 32-bit"));
             try
             {
@@ -908,6 +910,7 @@ namespace Kvanity
                 sb.AppendLine($"Şu an: {sc.StartInfo}");
                 sb.AppendLine($"  kare: {Interlocked.Read(ref sc.FramesSeen)}, çözülen: {Interlocked.Read(ref sc.FramesDecoded)}, hata: {Interlocked.Read(ref sc.FramesFailed)}, " +
                               $"MJPEG onarım: {Interlocked.Read(ref sc.FramesRepaired)}, parlaklık: {sc.LastBrightness}, {sc.LastFrameInfo}, fps {_camFps:0}");
+                sb.AppendLine($"  ekrana çizilen kare: {_previewShown}, önizleme alanı: {_picCam.ClientSize.Width}×{_picCam.ClientSize.Height}, resim: {(_picCam.Image == null ? "yok" : _picCam.Image.Width + "×" + _picCam.Image.Height + " " + _picCam.Image.PixelFormat)}");
                 sb.AppendLine("  son hata: " + (sc.LastError ?? "-"));
             }
             sb.AppendLine($"QR okunan: {_qrCount}, CRC reddi: {_receiver.CrcErrors}");
@@ -951,6 +954,20 @@ namespace Kvanity
             _camProblem = null;
             _lblSeen.Text = "Kamera kapalı";
             _lblSeen.BackColor = Color.Gainsboro;
+        }
+
+        /// <summary>Kameranin en son karesini on izleme alanina koyar (20 kez/sn).</summary>
+        private void ShowLatestCameraFrame()
+        {
+            var sc = _scanner;
+            if (sc == null) return;
+            var bmp = sc.TakeLatestFrame();
+            if (bmp == null) return;
+            if (!_camRunning) { bmp.Dispose(); return; }
+            var old = _picCam.Image;
+            _picCam.Image = bmp;
+            old?.Dispose();
+            _previewShown++;
         }
 
         private void BeginInvokeSafe(Action a, IDisposable disposeOnFail = null)
@@ -1073,7 +1090,7 @@ namespace Kvanity
             var sc = _scanner;
             if (sc != null && _camRunning)
             {
-                cam = $"\n{sc.StartInfo}\nKamera: {_camFps:0} fps, {Interlocked.Read(ref sc.FramesDecoded)} görüntü" +
+                cam = $"\n{sc.StartInfo}\nKamera: {_camFps:0} fps, {Interlocked.Read(ref sc.FramesDecoded)} görüntü, ekranda {_previewShown}" +
                       (sc.LastBrightness >= 0 ? $", parlaklık {sc.LastBrightness}" : "") +
                       (sc.LastFrameInfo != null ? $", {sc.LastFrameInfo}" : "") +
                       (Interlocked.Read(ref sc.FramesRepaired) > 0 ? ", MJPEG onarıldı" : "") +
