@@ -185,7 +185,7 @@ namespace Kvanity
         private ICaptureBackend _win;
 
         private int _previewBusy;
-        private long _lastPreviewTicks;
+        private long _lastPreviewTicks = long.MinValue / 2;
         private volatile bool _running;
         internal bool Running => _running;
         private readonly QrDecoder[] _decoders;
@@ -422,7 +422,9 @@ namespace Kvanity
         {
             slot = -1;
             // On izleme en fazla ~15 fps: arayuzu bogmamak icin
-            long now = Environment.TickCount;
+            // Not: Environment.TickCount kullanilmaz; bilgisayar ~25 gunden uzun acik kalinca
+            // eksiye doner ve on izleme hic gosterilmezdi. Stopwatch tasmaz.
+            long now = System.Diagnostics.Stopwatch.GetTimestamp() * 1000 / System.Diagnostics.Stopwatch.Frequency;
             wantPreview = now - Interlocked.Read(ref _lastPreviewTicks) >= 66
                           && Interlocked.CompareExchange(ref _previewBusy, 1, 0) == 0;
             if (wantPreview) Interlocked.Exchange(ref _lastPreviewTicks, now);
