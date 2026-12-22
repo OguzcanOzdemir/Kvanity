@@ -73,7 +73,7 @@ namespace Kvanity
         private static readonly (string Title, string Text)[] Items =
         {
             ("Open Kvanity Receiver on the other PC", "Its camera starts by itself."),
-            ("Point that camera at this screen", "Fit the whole screen in the picture, without glare."),
+            ("Point that camera at this screen", "Fit all the codes in the picture, without glare."),
             ("Start sending", "Codes repeat in a loop, so anything missed is picked up next time round."),
         };
 

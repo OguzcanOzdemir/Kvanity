@@ -7,7 +7,7 @@
     <LangVersion>latest</LangVersion>
     <Nullable>disable</Nullable>
     <RootNamespace>Kvanity</RootNamespace>
-    <Version>2.1.0</Version>
+    <Version>2.1.1</Version>
     <Product>Kvanity</Product>
     <ApplicationManifest>$(MSBuildThisFileDirectory)Shared\app.manifest</ApplicationManifest>
     <PlatformTarget>AnyCPU</PlatformTarget>

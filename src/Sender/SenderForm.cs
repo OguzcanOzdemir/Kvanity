@@ -395,7 +395,6 @@ namespace Kvanity
             ShowNextFrame();
             _timer.Start();
             _pause.Focus();
-            if (Count > 1) ToggleFullscreen();      // several codes need the room
         }
 
         private void StopSending()

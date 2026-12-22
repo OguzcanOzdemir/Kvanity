@@ -24,7 +24,7 @@ Each app is a single exe with nothing to install. They need Windows 10 or 11 wit
 4. When the Receiver shows **Received**, copy or save the result and stop the Sender.
 
 Files can be up to 20 MB, but this is made for small ones. **Codes at once**
-in the Sender shows 1, 2, 4 or 8 codes side by side, in full screen. At *Balanced* that is about 1 KB
+in the Sender shows 1, 2, 4 or 8 codes side by side. Full screen makes them larger and easier to read. At *Balanced* that is about 1 KB
 a second with one code and up to 8 KB with eight. If the camera is weak or far away, use fewer.
 The Receiver finds them by itself and can be limited to 4, 2 or 1.
 
