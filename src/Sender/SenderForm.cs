@@ -102,7 +102,7 @@ namespace Kvanity
             _mode.SelectedIndex = 0;
             _density.SetItems(Densities, Settings.GetInt("density", 2, 0, Densities.Length - 1));
             _ecc.SetItems(Corrections, Settings.GetInt("correction", 1, 0, Corrections.Length - 1));
-            _count.SelectedIndex = Settings.GetInt("codes", 2, 0, CodeCounts.Length - 1);
+            _count.SelectedIndex = Settings.GetInt("codesAtOnce", 0, 0, CodeCounts.Length - 1);
             _fps.Value = Settings.GetInt("speed", 4, 1, 20);
             MatchPreset();
             _advanced = _preset.SelectedIndex < 0;
@@ -297,7 +297,7 @@ namespace Kvanity
             Settings.Set("density", _density.SelectedIndex);
             Settings.Set("correction", _ecc.SelectedIndex);
             Settings.Set("speed", _fps.Value);
-            Settings.Set("codes", _count.SelectedIndex);
+            Settings.Set("codesAtOnce", _count.SelectedIndex);
             MatchPreset();
             _timer.Interval = Math.Max(30, 1000 / _fps.Value);
             if (Sending) UpdateSending(); else UpdateEstimate();

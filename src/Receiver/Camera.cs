@@ -97,7 +97,7 @@ namespace Kvanity
 
             string testDir = Environment.GetEnvironmentVariable("KVANITY_TEST_CAMERA");
             if (!string.IsNullOrEmpty(testDir) && Directory.Exists(testDir))
-                result.Add(new CameraInfo { Kind = CameraKind.TestFolder, Name = "Test: " + testDir, GroupId = testDir });
+                result.Add(new CameraInfo { Kind = CameraKind.TestFolder, Name = Path.GetFileName(testDir.TrimEnd(Path.DirectorySeparatorChar)), GroupId = testDir });
 
             // 1) Windows MediaCapture (ayri metotta: API yoksa yalnizca bu kisim basarisiz olur)
             try
