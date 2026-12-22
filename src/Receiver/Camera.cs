@@ -215,6 +215,8 @@ namespace Kvanity
         public volatile int LastBrightness = -1;   // 0-255
         public volatile string LastError;
         public volatile string LastFrameInfo;
+        public volatile int MaxCodes = 8;        // how many codes to look for in one picture
+        public volatile int LastCodeCount;       // codes found in the last picture that had any
         public string StartInfo;         // acilista secilen gercek bicim / mod
 
         public CameraScanner()
@@ -469,13 +471,48 @@ namespace Kvanity
             if (slot >= 0) lock (_freeDecoders) _freeDecoders.Push(slot);
         }
 
+        private List<string> ReadCodes(QrDecoder decoder, Bitmap bmp)
+        {
+            if (MaxCodes > 1)
+            {
+                try
+                {
+                    var many = MultiQrReader.Read(Grey(bmp), bmp.Width, bmp.Height, MaxCodes);
+                    if (many.Count > 0) return many;
+                }
+                catch (Exception ex) { LastError = "Reading several codes failed: " + ex.Message; }
+            }
+            string one = decoder.Decode(bmp);
+            return one == null ? new List<string>() : new List<string> { one };
+        }
+
+        private static byte[] Grey(Bitmap bmp)
+        {
+            int w = bmp.Width, h = bmp.Height;
+            var grey = new byte[w * h];
+            var d = bmp.LockBits(new Rectangle(0, 0, w, h), ImageLockMode.ReadOnly, PixelFormat.Format24bppRgb);
+            try
+            {
+                var row = new byte[w * 3];
+                for (int y = 0; y < h; y++)
+                {
+                    Marshal.Copy(d.Scan0 + y * d.Stride, row, 0, row.Length);
+                    for (int x = 0, i = 0, o = y * w; x < w; x++, i += 3)
+                        grey[o + x] = (byte)((row[i] * 29 + row[i + 1] * 150 + row[i + 2] * 77) >> 8);
+                }
+            }
+            finally { bmp.UnlockBits(d); }
+            return grey;
+        }
+
         /// <summary>QR cozer, sonra kareyi on izleme icin birakir. Sahiplik devredildiyse null doner.</summary>
         private Bitmap Deliver(Bitmap bmp, int slot)
         {
             if (slot >= 0 && _running)
             {
-                string text = _decoders[slot].Decode(bmp);
-                if (text != null && _running) QrDecoded?.Invoke(text);
+                var texts = ReadCodes(_decoders[slot], bmp);
+                if (texts.Count > 0) LastCodeCount = texts.Count;
+                foreach (string text in texts) if (_running) QrDecoded?.Invoke(text);
             }
             if (!_running) return bmp;
             Interlocked.Exchange(ref _latest, bmp)?.Dispose();   // arayuzun almadigi eski kare atilir

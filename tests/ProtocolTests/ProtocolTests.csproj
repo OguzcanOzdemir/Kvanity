@@ -8,6 +8,7 @@
   <ItemGroup>
     <Compile Include="../../src/Shared/Protocol.cs" Link="Protocol.cs" />
     <Compile Include="../../src/Shared/Mjpeg.cs" Link="Mjpeg.cs" />
+    <Compile Include="../../src/Receiver/MultiQrReader.cs" Link="MultiQrReader.cs" />
     <None Include="std_huffman.jpg" CopyToOutputDirectory="PreserveNewest" />
     <PackageReference Include="ZXing.Net" Version="0.16.11" />
   </ItemGroup>

@@ -19,11 +19,12 @@ function Grab($path) {
   $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
   $g = [System.Drawing.Graphics]::FromImage($bmp)
   $g.CopyFromScreen(0, 0, 0, 0, $bmp.Size)
-  $bmp.Save($path); $g.Dispose(); $bmp.Dispose()
+  $format = if ("$path" -like '*.bmp') { [System.Drawing.Imaging.ImageFormat]::Bmp } else { [System.Drawing.Imaging.ImageFormat]::Png }
+  $bmp.Save($path, $format); $g.Dispose(); $bmp.Dispose()
 }
-function Theme($app, $name) {
+function Theme($app, $name, $extra) {
   $d = New-Item -ItemType Directory -Force "$env:APPDATA\Kvanity"
-  Set-Content "$d\$app.ini" "theme=$name"
+  Set-Content "$d\$app.ini" (@("theme=$name") + $extra)
 }
 function Start-App($app, $arguments) {
   $exe = "$root\src\$app\bin\Release\net472\Kvanity$app.exe"
@@ -52,55 +53,55 @@ function Press($p, $name, $seconds = 10) {
   Start-Sleep 1
 }
 
-$src = "$env:TEMP\Quarterly plan.bin"
-$bytes = New-Object byte[] 6000
-(New-Object Random 7).NextBytes($bytes)
-[IO.File]::WriteAllBytes($src, $bytes)
-$dst = Join-Path $env:USERPROFILE 'Downloads\Quarterly plan.bin'
-Remove-Item $dst -ErrorAction SilentlyContinue
+# Sends a random file of $size bytes with one of the "Codes at once" settings (0 = 1 code, 3 = 8 codes)
+function Transfer($name, $size, $codes, $senderTheme, $receiverTheme) {
+  $src = "$env:TEMP\$name"
+  $bytes = New-Object byte[] $size
+  (New-Object Random 7).NextBytes($bytes)
+  [IO.File]::WriteAllBytes($src, $bytes)
+  $dst = Join-Path $env:USERPROFILE "Downloads\$name"
+  Remove-Item $dst, "$cam\*" -ErrorAction SilentlyContinue
+  $tag = [IO.Path]::GetFileNameWithoutExtension($name)
+
+  Theme Sender $senderTheme "codes=$codes"
+  $s = Start-App Sender "`"$src`""
+  Grab "$shots\$tag-1-ready.png"
+  Press $s 'Start sending'
+  $until = (Get-Date).AddSeconds(16); $i = 0
+  while ((Get-Date) -lt $until) { Grab ("$cam\{0:000}.bmp" -f $i++); Start-Sleep -Milliseconds 60 }
+  Write-Host "$name : $i camera frames"
+  Grab "$shots\$tag-2-sending.png"
+  Stop-Process $s
+
+  $env:KVANITY_TEST_CAMERA = "$cam"
+  Theme Receiver $receiverTheme
+  $r = Start-App Receiver
+  Grab "$shots\$tag-3-receiving.png"
+  Press $r 'Save' 60
+  Grab "$shots\$tag-4-saved.png"
+  Stop-Process $r
+  if ((Get-FileHash $src).Hash -ne (Get-FileHash $dst).Hash) { throw "$name differs" }
+  Write-Host "$name : received file is identical"
+}
 
 try {
   Theme Sender Light
   $s = Start-App Sender
-  Grab "$shots\1-sender-text.png"
   Press $s 'Fine-tune'
-  Grab "$shots\2-sender-options.png"
+  Grab "$shots\options.png"
   Stop-Process $s
 
-  Theme Sender Dark
-  $s = Start-App Sender "`"$src`""
-  Grab "$shots\3-sender-file.png"
-  Press $s 'Start sending'
-  $until = (Get-Date).AddSeconds(15); $i = 0
-  while ((Get-Date) -lt $until) { Grab ("$cam\{0:000}.bmp.png" -f $i++); Start-Sleep -Milliseconds 80 }
-  "$i camera frames"
-  Grab "$shots\4-sender-sending.png"
-  Stop-Process $s
-
-  $env:KVANITY_TEST_CAMERA = "$cam"
-  Theme Receiver Light
-  $r = Start-App Receiver
-  Grab "$shots\5-receiver-receiving.png"
-  Press $r 'Save' 60
-  Grab "$shots\6-receiver-saved.png"
-  if ((Get-FileHash $src).Hash -ne (Get-FileHash $dst).Hash) { throw 'The received file differs' }
-  'The received file is identical'
-  Stop-Process $r
-
-  Theme Receiver Midnight
-  $r = Start-App Receiver
-  $null = Find $r 'Save' 60
-  Grab "$shots\7-receiver-midnight.png"
-  Stop-Process $r
+  Transfer 'one code.bin' 6000 0 Dark Midnight
+  Transfer 'eight codes.bin' 50000 3 Light Light
 
   # No camera at all
   $env:KVANITY_TEST_CAMERA = ''
   Theme Receiver Dark
   $r = Start-App Receiver
-  Grab "$shots\8-receiver-no-camera.png"
+  Grab "$shots\no-camera.png"
   Stop-Process $r
 }
 finally {
-  Grab "$shots\9-end.png"
+  Grab "$shots\end.png"
   Get-Process KvanitySender, KvanityReceiver -ErrorAction SilentlyContinue | Stop-Process
 }

@@ -146,5 +146,29 @@ Check(true, "20000 rastgele/cop QR metni cokmeden islendi (CRC reddi: " + rx2.Cr
     Check(fixedJ != null && fixedJ.SequenceEqual(orig), $"MJPEG: standart Huffman tablolari eklenince kare orijinaliyle bayt bayt ayni ({orig.Length} B)");
 }
 
+// 9) Several codes in one picture, seen by a simulated 720p camera: tilt, keystone, blur, noise, uneven light
+{
+    var big = new byte[60000];
+    new Random(5).NextBytes(big);
+    foreach (var (n, chunk, least) in new[] { (1, 300, 80), (2, 500, 80), (4, 300, 90), (8, 300, 90), (8, 160, 90) })
+    {
+        var p = new OutgoingPacket(big, true, "x.bin", chunk);
+        var r = new Random(3);
+        int got = 0, all = 0, wrong = 0;
+        for (int k = 0; k < 8; k++)
+        {
+            var texts = Enumerable.Range(0, n).Select(i => p.Qr(k * n + i, (byte)k)).ToList();
+            var codes = texts.Select(t => Sim.Qr(t, ErrorCorrectionLevel.M)).ToList();
+            var photo = Sim.Camera(Sim.Screen(codes, 1920, 1080), 1920, 1080, 1280, 720, 0.85, 2, 0.04, k % 2 == 0 ? 0.7 : 1.1, 4, r);
+            var read = MultiQrReader.Read(photo, 1280, 720, 8);
+            got += read.Count(texts.Contains); wrong += read.Count(t => !texts.Contains(t)); all += n;
+        }
+        Check(100 * got >= least * all && wrong == 0, $"{n} codes at once, {chunk} B each: {got}/{all} read from the camera");
+    }
+    var noise = new byte[1280 * 720];
+    new Random(1).NextBytes(noise);
+    Check(MultiQrReader.Read(noise, 1280, 720, 8).Count == 0 && MultiQrReader.Read(new byte[1280 * 720], 1280, 720, 8).Count == 0, "Noise and black pictures give no codes");
+}
+
 Console.WriteLine(failures == 0 ? "\nTUM TESTLER GECTI" : $"\n{failures} TEST BASARISIZ");
 return failures == 0 ? 0 : 1;

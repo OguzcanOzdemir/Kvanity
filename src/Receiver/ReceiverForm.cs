@@ -17,6 +17,8 @@ namespace Kvanity
         private readonly Viewport _view = new Viewport();
         private readonly Dropdown _camera = new Dropdown("Camera"), _quality = new Dropdown("Resolution");
         private readonly Btn _camButton = new Btn("Start camera", Icon24.Camera, BtnKind.Primary);
+        private readonly Dropdown _codes = new Dropdown("Codes to read at once");
+        private static readonly int[] CodeLimits = { 8, 4, 2, 1 };
         private readonly Btn _more = new Btn("Options", Icon24.Tune);
 
         private readonly Lbl _title = new Lbl("", 18, Ink.Text, true) { Single = true }, _info = new Lbl("", 13.5, Ink.Muted);
@@ -35,6 +37,7 @@ namespace Kvanity
         private readonly Receiver _receiver = new Receiver();
         private readonly Dictionary<ReceivedItem, string> _savedTo = new Dictionary<ReceivedItem, string>();
         private readonly HashSet<ReceivedItem> _kept = new HashSet<ReceivedItem>();
+        private int MaxCodes => CodeLimits[_codes.SelectedIndex];
         private ReceivedItem _done;          // finished transfer still shown in the progress card
         private int _doneTotal;
         private DateTime _lastQrSeen = DateTime.MinValue, _lastNewFrame = DateTime.MinValue;
@@ -42,13 +45,19 @@ namespace Kvanity
 
         public ReceiverForm()
         {
-            _camCard.Controls.AddRange(new Control[] { _view, _camera, _quality, _more, _camButton });
+            _camCard.Controls.AddRange(new Control[] { _view, _camera, _quality, _more, _codes, _camButton });
+            _codes.SetItems(CodeLimits.Select(n => n == 1 ? "1 code at a time" : "Up to " + n + " codes"), Settings.GetInt("codes", 0, 0, CodeLimits.Length - 1));
             _progressCard.Controls.AddRange(new Control[] { _title, _info, _grid, _missingTitle, _missing, _reset });
             _resultCard.Controls.AddRange(new Control[] { _resultTitle, _empty, _history, _content, _copy, _save, _saveAs });
 
             _camButton.Click += async (s, e) => { if (_camRunning) await StopCamera(); else if (_camera.Items.Count == 0) await RefreshCameras(true); else await StartCamera(); };
             _camera.Picked += async () => { FillQualities(null); await Restart(); };
             _quality.Picked += async () => await Restart();
+            _codes.Picked += () =>
+            {
+                Settings.Set("codes", _codes.SelectedIndex);
+                if (_scanner != null) _scanner.MaxCodes = MaxCodes;
+            };
             _more.Click += (s, e) => ShowOptions();
             _reset.Click += (s, e) => { _receiver.ResetCurrent(); _done = null; UpdateProgress(); };
             _history.Picked += ShowItem;
@@ -85,6 +94,7 @@ namespace Kvanity
             _quality.SetBounds(_camera.Right + sp, row, qw, bh);
             _more.SetBounds(pad, foot, _more.PreferredWidth, bh);
             _camButton.SetBounds(pad + w - cb, foot, cb, bh);
+            _codes.SetBounds(_more.Right + sp, foot, Math.Min(Ui.S(176), _camButton.Left - _more.Right - sp * 2), bh);
 
             int x = r.X + lw + gap, ph = Math.Min(Ui.S(300), r.Height * 46 / 100);
             pad = Ui.S(20);
@@ -128,6 +138,8 @@ namespace Kvanity
             _lastQrSeen = DateTime.UtcNow;
             switch (_receiver.Accept(text))
             {
+                default:
+                    return;     // nothing new; the timer keeps the display current
                 case FrameResult.New:
                     _lastNewFrame = DateTime.UtcNow;
                     _done = null;
@@ -181,7 +193,7 @@ namespace Kvanity
             else if (_camRunning)
             {
                 title = "Ready to receive";
-                info = "Start sending on the other PC and point this camera at its screen. Fill the frame with the code.";
+                info = "Start sending on the other PC and point this camera at its screen. Fit all the codes inside the corners.";
             }
             else
             {

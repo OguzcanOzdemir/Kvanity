@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Windows.Forms;
@@ -6,11 +7,12 @@ using ZXing.Common;
 
 namespace Kvanity
 {
-    /// <summary>Shows one code as large as whole-pixel scaling allows, always black on white.</summary>
+    /// <summary>Shows one or more codes, each as large as whole-pixel scaling allows, always black on white.</summary>
     internal sealed class QrView : Control
     {
-        private BitMatrix _matrix;
-        private Bitmap _bmp;
+        private IList<BitMatrix> _codes = new BitMatrix[0];
+        private readonly List<Bitmap> _bmps = new List<Bitmap>();
+        private int _cols = 1, _rows = 1;
         public bool Rounded;
 
         public QrView()
@@ -20,14 +22,25 @@ namespace Kvanity
             TabStop = false; AccessibleRole = AccessibleRole.Graphic; AccessibleName = "QR code";
         }
 
-        public void Show(BitMatrix m) { _matrix = m; Redraw(); }
+        public void Show(IList<BitMatrix> codes) { _codes = codes; Redraw(); }
+
+        private void Clear()
+        {
+            foreach (var b in _bmps) b.Dispose();
+            _bmps.Clear();
+        }
 
         private void Redraw()
         {
-            _bmp?.Dispose();
-            _bmp = null;
-            int size = Math.Min(Width, Height);
-            if (_matrix != null && size > 20) _bmp = QrRenderer.Render(_matrix, size);
+            Clear();
+            // The arrangement that leaves the most room for each code
+            int size = 0;
+            for (int c = 1; c <= _codes.Count; c++)
+            {
+                int r = (_codes.Count + c - 1) / c, s = Math.Min(Width / c, Height / r);
+                if (s > size) { size = s; _cols = c; _rows = r; }
+            }
+            if (size > 20) foreach (var m in _codes) _bmps.Add(QrRenderer.Render(m, size));
             Invalidate();
         }
 
@@ -44,10 +57,14 @@ namespace Kvanity
                 g.SmoothingMode = SmoothingMode.None;
             }
             else g.Clear(Color.White);
-            if (_bmp != null) g.DrawImageUnscaled(_bmp, (Width - _bmp.Width) / 2, (Height - _bmp.Height) / 2);
+            for (int i = 0; i < _bmps.Count; i++)
+            {
+                int x = Width * (i % _cols) / _cols, y = Height * (i / _cols) / _rows;
+                g.DrawImageUnscaled(_bmps[i], x + (Width / _cols - _bmps[i].Width) / 2, y + (Height / _rows - _bmps[i].Height) / 2);
+            }
         }
 
-        protected override void Dispose(bool d) { if (d) _bmp?.Dispose(); base.Dispose(d); }
+        protected override void Dispose(bool d) { if (d) Clear(); base.Dispose(d); }
     }
 
     /// <summary>What to do, shown where the code will appear.</summary>
@@ -56,7 +73,7 @@ namespace Kvanity
         private static readonly (string Title, string Text)[] Items =
         {
             ("Open Kvanity Receiver on the other PC", "Its camera starts by itself."),
-            ("Point that camera at this screen", "The code should fill most of the picture, without glare."),
+            ("Point that camera at this screen", "Fit the whole screen in the picture, without glare."),
             ("Start sending", "Codes repeat in a loop, so anything missed is picked up next time round."),
         };
 
@@ -125,13 +142,13 @@ namespace Kvanity
         }
     }
 
-    /// <summary>The code on the whole screen.</summary>
+    /// <summary>The codes on the whole screen.</summary>
     internal sealed class FullscreenForm : Form
     {
         private readonly QrView _view = new QrView { Dock = DockStyle.Fill };
         private readonly Label _caption = new Label { Dock = DockStyle.Bottom, TextAlign = ContentAlignment.MiddleCenter, BackColor = Color.White, ForeColor = Color.FromArgb(70, 80, 90), UseMnemonic = false };
         public event Action TogglePause;
-        public event Action<int> Faster;
+        public event Action<int> Faster, CodesPicked;
 
         public FullscreenForm(Rectangle bounds)
         {
@@ -159,13 +176,15 @@ namespace Kvanity
                 case Keys.Add: case Keys.Oemplus: case Keys.Oemplus | Keys.Shift: case Keys.Right: Faster?.Invoke(1); return true;
                 case Keys.Subtract: case Keys.OemMinus: case Keys.Left: Faster?.Invoke(-1); return true;
             }
+            foreach (int n in new[] { 1, 2, 4, 8 })
+                if (k == Keys.D0 + n || k == Keys.NumPad0 + n) { CodesPicked?.Invoke(n); return true; }
             return base.ProcessCmdKey(ref msg, k);
         }
 
-        public void Show(BitMatrix m, string caption)
+        public void Show(IList<BitMatrix> codes, string caption)
         {
-            _view.Show(m);
-            _caption.Text = caption + "      Esc  close      Space  pause      Left / Right  speed";
+            _view.Show(codes);
+            _caption.Text = caption + "      Esc  close      Space  pause      Left / Right  speed      1 2 4 8  codes at once";
         }
     }
 }

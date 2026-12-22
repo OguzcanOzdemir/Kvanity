@@ -6,6 +6,7 @@ using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
 using System.Windows.Forms;
+using ZXing.Common;
 using ZXing.QrCode.Internal;
 
 namespace Kvanity
@@ -44,6 +45,9 @@ namespace Kvanity
         private readonly DropZone _drop = new DropZone();
         private readonly Lbl _speedTitle = new Lbl("Speed", 13.5, Ink.Text, true) { Single = true };
         private readonly Segmented _preset = new Segmented("Speed", new[] { "Reliable", "Balanced", "Fast" });
+        private static readonly int[] CodeCounts = { 1, 2, 4, 8 };
+        private readonly Lbl _countTitle = new Lbl("Codes at once", 13.5, Ink.Text, true) { Single = true };
+        private readonly Segmented _count = new Segmented("Codes at once", new[] { "1", "2", "4", "8" });
         private readonly Btn _tune = new Btn("Fine-tune", Icon24.Tune, BtnKind.Ghost) { Px = 13 };
         private readonly Lbl _densityTitle = new Lbl("Data per code", 13, Ink.Muted) { Single = true }, _eccTitle = new Lbl("Error correction", 13, Ink.Muted) { Single = true };
         private readonly Dropdown _density = new Dropdown("Data per code"), _ecc = new Dropdown("Error correction");
@@ -77,7 +81,10 @@ namespace Kvanity
 
         private OutgoingPacket _packet;
         private List<int> _cycle;
-        private int _cyclePos, _round, _currentIndex = -1;
+        private int _cyclePos, _round;
+        private readonly Random _random = new Random();
+        private BitMatrix[] _shown;         // what is on screen now
+        private string _shownWhat;
         private ErrorCorrectionLevel _level = ErrorCorrectionLevel.M;
         private FullscreenForm _fullscreen;
 
@@ -86,7 +93,7 @@ namespace Kvanity
 
         public SenderForm(string openPath)
         {
-            _left.Controls.AddRange(new Control[] { _mode, _text, _drop, _speedTitle, _preset, _tune, _densityTitle, _density, _eccTitle, _ecc,
+            _left.Controls.AddRange(new Control[] { _mode, _text, _drop, _speedTitle, _preset, _tune, _countTitle, _count, _densityTitle, _density, _eccTitle, _ecc,
                 _sendTitle, _sendInfo, _fpsTitle, _fps, _onlyTitle, _onlyHelp, _only, _keep, _estimate, _start, _stop });
             _right.Controls.AddRange(new Control[] { _steps, _qr, _caption, _bar, _pause, _full });
             int t = 0;
@@ -95,6 +102,7 @@ namespace Kvanity
             _mode.SelectedIndex = 0;
             _density.SetItems(Densities, Settings.GetInt("density", 2, 0, Densities.Length - 1));
             _ecc.SetItems(Corrections, Settings.GetInt("correction", 1, 0, Corrections.Length - 1));
+            _count.SelectedIndex = Settings.GetInt("codes", 2, 0, CodeCounts.Length - 1);
             _fps.Value = Settings.GetInt("speed", 4, 1, 20);
             MatchPreset();
             _advanced = _preset.SelectedIndex < 0;
@@ -113,6 +121,7 @@ namespace Kvanity
             };
             _tune.Click += (s, e) => { _advanced = !_advanced; Arrange(); };
             _density.Picked += OptionsChanged;
+            _count.Picked += CountChanged;
             _ecc.Picked += OptionsChanged;
             _fps.Changed += () => { if (!_quiet) OptionsChanged(); };
             _only.Box.TextChanged += (s, e) => { RebuildCycle(); UpdateSending(); };
@@ -151,6 +160,15 @@ namespace Kvanity
             PerformLayout();
         }
 
+        private void CountChanged()
+        {
+            OptionsChanged();
+            if (!Sending) return;
+            // Show the change even while paused
+            _shown = null;
+            ShowNextFrame();
+        }
+
         protected override void LayoutBody(Rectangle r)
         {
             int gap = Ui.S(16), lw = Math.Max(Ui.S(340), Math.Min(Ui.S(420), r.Width * 2 / 5));
@@ -177,7 +195,9 @@ namespace Kvanity
                     y -= Ui.S(42);
                     _densityTitle.SetBounds(pad, y, lab, Ui.S(34)); _density.SetBounds(pad + lab, y, w - lab, Ui.S(34));
                 }
-                y -= Ui.S(14) + Ui.S(38);
+                y -= Ui.S(12) + Ui.S(38);
+                _countTitle.SetBounds(pad, y, Ui.S(126), Ui.S(38)); _count.SetBounds(pad + Ui.S(126), y, w - Ui.S(126), Ui.S(38));
+                y -= Ui.S(10) + Ui.S(38);
                 _preset.SetBounds(pad, y, w, Ui.S(38));
                 y -= Ui.S(36);
                 _speedTitle.SetBounds(pad, y, Ui.S(120), Ui.S(30));
@@ -193,7 +213,8 @@ namespace Kvanity
                 _sendTitle.SetBounds(pad, y, w, _sendTitle.TextFont.Height); y += _sendTitle.Height + Ui.S(6);
                 _sendInfo.SetBounds(pad, y, w, _sendInfo.HeightFor(w)); y += _sendInfo.Height + Ui.S(26);
                 _fpsTitle.SetBounds(pad, y, w, _fpsTitle.TextFont.Height); y += _fpsTitle.Height + Ui.S(6);
-                _fps.SetBounds(pad, y, w, Ui.S(28)); y += Ui.S(28) + Ui.S(26);
+                _fps.SetBounds(pad, y, w, Ui.S(28)); y += Ui.S(28) + Ui.S(16);
+                _countTitle.SetBounds(pad, y, Ui.S(126), Ui.S(38)); _count.SetBounds(pad + Ui.S(126), y, w - Ui.S(126), Ui.S(38)); y += Ui.S(38) + Ui.S(26);
                 _onlyTitle.SetBounds(pad, y, w, _onlyTitle.TextFont.Height); y += _onlyTitle.Height + Ui.S(4);
                 _onlyHelp.SetBounds(pad, y, w, _onlyHelp.HeightFor(w)); y += _onlyHelp.Height + Ui.S(10);
                 _only.SetBounds(pad, y, w, Ui.S(40));
@@ -276,6 +297,7 @@ namespace Kvanity
             Settings.Set("density", _density.SelectedIndex);
             Settings.Set("correction", _ecc.SelectedIndex);
             Settings.Set("speed", _fps.Value);
+            Settings.Set("codes", _count.SelectedIndex);
             MatchPreset();
             _timer.Interval = Math.Max(30, 1000 / _fps.Value);
             if (Sending) UpdateSending(); else UpdateEstimate();
@@ -290,11 +312,22 @@ namespace Kvanity
             get
             {
                 int size = Densities[_density.SelectedIndex].Value;
-                return _ecc.SelectedIndex == 3 ? Math.Min(size, 500) : _ecc.SelectedIndex == 2 ? Math.Min(size, 650) : size;
+                size = _ecc.SelectedIndex == 3 ? Math.Min(size, 500) : _ecc.SelectedIndex == 2 ? Math.Min(size, 650) : size;
+                return Math.Min(size, MaxChunkFor(Count));
             }
         }
 
-        private void UpdateFps() => _fpsTitle.Text = _fps.Value == 1 ? "1 code a second" : _fps.Value + " codes a second";
+        private int Count => CodeCounts[Math.Max(0, _count.SelectedIndex)];
+
+        /// <summary>
+        /// Codes shown together are smaller, so each may hold less. Measured with a simulated 720p camera:
+        /// with 4 or 8 codes, 300 bytes each is read reliably and 500 is not.
+        /// </summary>
+        private static int MaxChunkFor(int count) => count >= 4 ? 300 : count == 2 ? 500 : int.MaxValue;
+
+        private void UpdateFps() => _fpsTitle.Text = _fps.Value + (Count == 1 ? " code" : " screen") + (_fps.Value == 1 ? " a second" : "s a second");
+
+        private double LoopSeconds(int cycle) => Math.Ceiling(cycle / (double)Math.Min(Count, cycle)) / _fps.Value;
 
         private void UpdateEstimate()
         {
@@ -314,11 +347,12 @@ namespace Kvanity
                 _estimate.Text = "Too large for this speed. Choose Fast, or send something smaller.";
                 return;
             }
-            double secs = (codes + (codes + 7) / 8) / (double)_fps.Value;
+            double secs = LoopSeconds(codes + (codes + 7) / 8);
             _start.Enabled = true;
             _estimate.Ink = secs > 300 ? Ink.Warn : Ink.Muted;
             _estimate.Text = $"{Util.FormatSize(_packedLength)} to send in {Codes(codes)}. One full loop takes about {Duration(secs)}." +
-                             (secs > 300 ? " Consider Fast, or something smaller." : "");
+                             (secs > 300 ? " Consider Fast, or something smaller." : "") +
+                             (ChunkSize < Densities[_density.SelectedIndex].Value && Count > 1 ? $" Each code holds {ChunkSize} bytes so {Count} stay readable." : "");
         }
 
         private static string Codes(int n) => n == 1 ? "1 code" : n + " codes";
@@ -357,9 +391,11 @@ namespace Kvanity
             Arrange();
             Native.KeepScreenOn(true);
             _timer.Interval = Math.Max(30, 1000 / _fps.Value);
+            _shown = null;
             ShowNextFrame();
             _timer.Start();
             _pause.Focus();
+            if (Count > 1) ToggleFullscreen();      // several codes need the room
         }
 
         private void StopSending()
@@ -368,7 +404,7 @@ namespace Kvanity
             _packet = null;
             _cycle = null;
             _fullscreen?.Close();
-            _qr.Show(null);
+            _qr.Show(new BitMatrix[0]);
             Native.KeepScreenOn(false);
             UpdateEstimate();
             Arrange();
@@ -402,33 +438,48 @@ namespace Kvanity
             if (!Sending) return;
             UpdateFps();
             int picked = Protocol.ParseRanges(_only.Box.Text, _packet.Total).Count;
-            string loop = Duration(_cycle.Count / (double)_fps.Value);
+            string loop = Duration(LoopSeconds(_cycle.Count));
             _sendInfo.Text = Util.FormatSize(_packet.Header.OriginalLength) + " in " + Codes(_packet.Total) + ". " +
-                             (picked > 0 ? $"Showing {picked} of them, " : "One loop takes ") + (picked > 0 ? "one loop takes about " : "about ") + loop + ".";
+                             (picked > 0 ? $"Showing {picked} of them, " : "One loop takes ") + (picked > 0 ? "one loop takes about " : "about ") + loop + "." +
+                             (_packet.Header.ChunkSize > MaxChunkFor(Count) ? $" These codes are too detailed to show {Count} at once. Stop and start again to resize them." : "");
             PerformLayout();
         }
 
+        /// <summary>Takes the next codes from the endless loop and puts them on screen.</summary>
         private void ShowNextFrame()
         {
             if (_packet == null || _cycle == null || _cycle.Count == 0) return;
-            if (_cyclePos >= _cycle.Count) { _cyclePos = 0; _round++; }
-            _currentIndex = _cycle[_cyclePos++];
+            int n = Math.Min(Count, _cycle.Count);
+            var texts = new string[n];
+            var numbers = new List<int>();
+            for (int i = 0; i < n; i++)
+            {
+                if (_cyclePos >= _cycle.Count) { _cyclePos = 0; _round++; }
+                int index = _cycle[_cyclePos++];
+                if (index >= 0) numbers.Add(index);
+                // The variant changes every loop (and for each repeated header), so a pattern the camera
+                // cannot read is drawn differently the next time.
+                texts[i] = _packet.Qr(index, (byte)(_round * 31 + (index < 0 ? _cyclePos : 0)));
+            }
+
+            // Places are shuffled round, so a spot with glare never hides the same code every time.
+            int shift = n > 1 ? _random.Next(n) : 0;
+            var codes = new BitMatrix[n];
+            Parallel.For(0, n, i => codes[(i + shift) % n] = QrRenderer.Encode(texts[i], _level));
+            _shown = codes;
+            _shownWhat = numbers.Count == 0 ? (_packet.Header.IsFile ? "File details" : "Text details")
+                : (numbers.Count == 1 ? "Code " : "Codes ") + Protocol.FormatRanges(numbers).Replace(",", ", ") + " of " + _packet.Total;
             RenderCurrent();
         }
 
         private void RenderCurrent()
         {
-            if (_packet == null) return;
-            // The variant changes every loop (and for each repeated header), so a pattern the camera
-            // cannot read is drawn differently the next time.
-            byte variant = (byte)(_round * 31 + (_currentIndex < 0 ? _cyclePos : 0));
-            var matrix = QrRenderer.Encode(_packet.Qr(_currentIndex, variant), _level);
-            string what = _currentIndex >= 0 ? $"Code {_currentIndex + 1} of {_packet.Total}" : _packet.Header.IsFile ? "File details" : "Text details";
-            string caption = $"{what}, loop {_round}" + (_paused ? ", paused" : "");
+            if (_packet == null || _shown == null) return;
+            string caption = $"{_shownWhat}, loop {_round}" + (_paused ? ", paused" : "");
             _caption.Text = caption;
             _bar.Value = _cyclePos / (double)_cycle.Count;
-            _qr.Show(matrix);
-            _fullscreen?.Show(matrix, caption);
+            _qr.Show(_shown);
+            _fullscreen?.Show(_shown, caption);
         }
 
         private void ToggleFullscreen()
@@ -438,6 +489,7 @@ namespace Kvanity
             _fullscreen = new FullscreenForm(Screen.FromControl(this).Bounds);
             _fullscreen.FormClosed += (s, e) => _fullscreen = null;
             _fullscreen.TogglePause += TogglePause;
+            _fullscreen.CodesPicked += n => { _count.SelectedIndex = Array.IndexOf(CodeCounts, n); CountChanged(); };
             _fullscreen.Faster += d => { _fps.Value += d; RenderCurrent(); };
             _fullscreen.Show(this);
             RenderCurrent();

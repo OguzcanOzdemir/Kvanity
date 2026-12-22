@@ -24,7 +24,7 @@ namespace Kvanity
             using (var s = typeof(AppForm).Assembly.GetManifestResourceStream("app.ico")) if (s != null) Icon = new Icon(s);
 
             var area = Screen.PrimaryScreen.WorkingArea;
-            MinimumSize = new Size(Math.Min(Ui.S(880), area.Width), Math.Min(Ui.S(620), area.Height));
+            MinimumSize = new Size(Math.Min(Ui.S(880), area.Width), Math.Min(Ui.S(670), area.Height));
             Size = new Size(Math.Min(Ui.S(1100), area.Width), Math.Min(Ui.S(760), area.Height));
             StartPosition = FormStartPosition.CenterScreen;
 

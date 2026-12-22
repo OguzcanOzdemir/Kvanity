@@ -20,16 +20,20 @@ Each app is a single exe with nothing to install. They need Windows 10 or 11 wit
 
 1. Open **Kvanity Receiver**. The camera starts by itself.
 2. Open **Kvanity Sender** on the other PC. Type or paste text, or drop a file on the window.
-3. Press **Start sending** and point the camera at that screen. The code should fill most of the picture.
+3. Press **Start sending** and point the camera at that screen. All the codes should fit in the picture.
 4. When the Receiver shows **Received**, copy or save the result and stop the Sender.
 
-Files can be up to 20 MB, but this is made for small ones. *Balanced* carries at most about 1 KB a second.
+Files can be up to 20 MB, but this is made for small ones. **Codes at once**
+in the Sender shows 1, 2, 4 or 8 codes side by side, in full screen. At *Balanced* that is about 1 KB
+a second with one code and up to 8 KB with eight. If the camera is weak or far away, use fewer.
+The Receiver finds them by itself and can be limited to 4, 2 or 1.
 
 | Sender shortcut | |
 |---|---|
 | `Ctrl+Enter` | Start sending |
 | `F11` | Full screen |
 | `Space`, `Left`, `Right`, `Esc` in full screen | Pause, slower, faster, close |
+| `1`, `2`, `4`, `8` in full screen | Codes at once |
 
 Both apps have Light, Dark and Midnight themes, or follow Windows.
 
@@ -53,7 +57,7 @@ remembers what worked. If none gives a picture, close other apps that use the ca
 
 - `src/Shared`: protocol, QR drawing and reading, themes and controls
 - `src/Sender`, `src/Receiver`: the two apps
-- `tests/ProtocolTests`: loss and corruption tests on the protocol
+- `tests/ProtocolTests`: loss and corruption tests on the protocol, and reading several codes through a simulated camera
 - `tests/end-to-end.ps1`: sends a file from one real app to the other on Windows
 - `tools/make_logo.py`: draws the logo and icons
 

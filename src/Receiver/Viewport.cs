@@ -53,8 +53,9 @@ namespace Kvanity
             else
             {
                 // Aiming brackets
-                float side = Math.Min(Width, Height) * 0.78f, len = side * 0.13f;
-                float x0 = (Width - side) / 2, y0 = (Height - side) / 2, x1 = x0 + side, y1 = y0 + side;
+                float zoom = Math.Min(Width / (float)Image.Width, Height / (float)Image.Height) * 0.92f;
+                float bw = Image.Width * zoom, bh = Image.Height * zoom, len = bh * 0.12f;
+                float x0 = (Width - bw) / 2, y0 = (Height - bh) / 2, x1 = x0 + bw, y1 = y0 + bh;
                 using (var under = new Pen(Color.FromArgb(120, 0, 0, 0), Ui.S(6)) { LineJoin = LineJoin.Round, StartCap = LineCap.Round, EndCap = LineCap.Round })
                 using (var pen = new Pen(ink, Ui.S(3)) { LineJoin = LineJoin.Round, StartCap = LineCap.Round, EndCap = LineCap.Round })
                     foreach (var p in new[] { under, pen })

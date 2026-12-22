@@ -156,7 +156,7 @@ namespace Kvanity
                 if (old != null) await Task.Run(() => old.Dispose());
                 if (IsDisposed) return;
 
-                var sc = new CameraScanner();
+                var sc = new CameraScanner { MaxCodes = MaxCodes };
                 sc.QrDecoded += text => Post(() => OnQr(text));
                 _scanner = sc;
                 _camLog.Add($"Attempt {_camAttempt + 1}: {cam}, {fmt}");
@@ -332,7 +332,7 @@ namespace Kvanity
             if (_camProblem != null) _view.SetState(ViewState.Problem, _camProblem);
             else if (_view.Image == null) _view.SetState(ViewState.Opening, "Opening the camera", (_camera.SelectedItem as CameraInfo)?.Name ?? "");
             else if ((now - _lastQrSeen).TotalMilliseconds < 900)
-                _view.SetState(ViewState.Reading, (now - _lastNewFrame).TotalMilliseconds < 900 ? "Receiving" : _done != null ? "All received" : "Reading, waiting for missing codes");
+                _view.SetState(ViewState.Reading, (now - _lastNewFrame).TotalMilliseconds < 900 ? (sc != null && sc.LastCodeCount > 1 ? $"Receiving {sc.LastCodeCount} codes at once" : "Receiving") : _done != null ? "All received" : "Reading, waiting for missing codes");
             else _view.SetState(ViewState.Looking, _receiver.Current != null && _done == null ? "Code lost, point at the screen again" : "Looking for a code");
         }
 
@@ -378,7 +378,7 @@ namespace Kvanity
                 sb.AppendLine($"  shown: {_previewShown}, view: {_view.Width}×{_view.Height}, picture: {(_view.Image == null ? "none" : _view.Image.Width + "×" + _view.Image.Height)}");
                 sb.AppendLine("  last error: " + (sc.LastError ?? "none"));
             }
-            sb.AppendLine($"Codes read: {_qrCount}, rejected by CRC: {_receiver.CrcErrors}, failed checks: {_receiver.VerifyFailures}" + (_receiver.LastError == null ? "" : " (" + _receiver.LastError + ")"));
+            sb.AppendLine($"Codes read: {_qrCount}, at once: {_scanner?.LastCodeCount ?? 0} of up to {MaxCodes}, rejected by CRC: {_receiver.CrcErrors}, failed checks: {_receiver.VerifyFailures}" + (_receiver.LastError == null ? "" : " (" + _receiver.LastError + ")"));
             try { Clipboard.SetText(sb.ToString()); Say("Diagnostic report copied"); }
             catch (Exception ex) { Notice.Open("Could not copy the report", ex.Message); }
         }
