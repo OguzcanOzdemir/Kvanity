@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kvanity: move files between PCs that share no network</title>
+<meta name="description" content="Two small Windows apps. One shows your text or file as a loop of QR codes, the other reads them with its camera. No network, cable or USB stick.">
+<meta property="og:title" content="Kvanity">
+<meta property="og:description" content="Move files between Windows PCs that share no network, through a screen and a camera.">
+<meta property="og:type" content="website">
+<meta property="og:image" content="https://oguzcanozdemir.github.io/Kvanity/preview.png">
+<link rel="icon" href="sender.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header>
+  <a class="brand" href="#top"><img src="sender.svg" alt="" width="34" height="34">Kvanity</a>
+  <nav aria-label="Sections">
+    <a href="#how">How it works</a>
+    <a href="#speed">Speed</a>
+    <a href="#questions">Questions</a>
+    <a href="https://github.com/OguzcanOzdemir/Kvanity">GitHub</a>
+  </nav>
+</header>
+
+<main id="main">
+<section class="hero" id="top">
+  <div class="pitch">
+    <h1>Move files between PCs that share no network</h1>
+    <p>One screen shows your file as a loop of QR codes. The other PC reads them with its camera. No network, cable or USB stick.</p>
+    <p class="actions">
+      <a class="button" href="#download">Download for Windows</a>
+      <a class="quiet" href="#how">See how it works</a>
+    </p>
+    <p class="fine">Version 2.2.0. Two single files, nothing to install.</p>
+  </div>
+  <div class="demo">
+    <figure class="view">
+      <canvas id="code" width="400" height="400" role="img" aria-label="QR code from a real Kvanity transmission, changing three times a second"></canvas>
+    </figure>
+    <div class="reading">
+      <p id="status">Looking for a code</p>
+      <ol id="squares" aria-hidden="true"></ol>
+      <p id="message"></p>
+      <p class="try">These codes are real. Point Kvanity Receiver at this page and it receives the message.
+        <button id="toggle" type="button">Pause</button></p>
+    </div>
+  </div>
+</section>
+
+<section class="how" id="how">
+  <h2>A screen on one side, a camera on the other</h2>
+  <div class="pair">
+    <figure>
+      <img src="sender.png" width="1086" height="753" alt="Kvanity Sender showing one large QR code for a file called Project notes.zip, with speed and pause controls">
+      <figcaption><h3>Kvanity Sender</h3><p>Type or paste text, or drop a file on the window. Press Start sending and leave it running.</p></figcaption>
+    </figure>
+    <figure>
+      <img src="receiver.png" width="1086" height="753" alt="Kvanity Receiver with the camera picture on the left and a grid of received codes on the right">
+      <figcaption><h3>Kvanity Receiver</h3><p>The camera starts by itself. Every code that arrives lights a square. When all are in, copy the text or save the file.</p></figcaption>
+    </figure>
+  </div>
+</section>
+
+<section class="loops">
+  <div>
+    <h2>Missed codes come round again</h2>
+    <p>Cameras blur, screens glare and hands shake. The Sender repeats its loop until you stop it, and draws every code as a new pattern each time.</p>
+    <p>The Receiver takes codes in any order, throws away any that were misread, and accepts the file only when its SHA-256 fingerprint matches the original.</p>
+  </div>
+  <div>
+    <div id="loops" role="img" aria-label="Three grids of 100 codes. Most arrive in the first loop, nearly all by the second, and all 100 by the third."></div>
+    <p class="fine">Illustration of a protocol test: 100 codes with one in four lost on purpose were complete after three loops.</p>
+  </div>
+</section>
+
+<section class="speed" id="speed">
+  <h2>Made for small files</h2>
+  <p>Time to show a 100 KB file once. Codes the camera misses add another loop or part of one.</p>
+  <dl id="bars"></dl>
+  <p class="fine">Calculated from the app's settings, for data that does not compress. Text usually shrinks and goes faster. Several codes at once are smaller, so they need a sharp camera held close, or full screen.</p>
+</section>
+
+<section class="questions" id="questions">
+  <h2>Questions</h2>
+  <div class="answers">
+    <div><h3>Does it send anything online?</h3><p>No. Neither app has any code that connects to a network. Everything goes through the screen and the camera.</p></div>
+    <div><h3>Is the data encrypted?</h3><p>No. Anyone who can film the screen can receive the file too. Encrypt sensitive files before you send them, for example as a zip with a password.</p></div>
+    <div><h3>How large can a file be?</h3><p>Up to 20 MB, but under 100 KB is comfortable. For a folder, zip it first.</p></div>
+    <div><h3>Why does Windows warn me?</h3><p>The apps are not code-signed, so SmartScreen may stop them the first time. Choose More info, then Run anyway. The source code is on GitHub.</p></div>
+    <div><h3>What does the camera need?</h3><p>An ordinary 720p webcam will do. Fit the whole code in the picture, hold it steady and avoid glare.</p></div>
+    <div><h3>No picture from the camera?</h3><p>Close other apps that use it, such as Teams or Zoom. Then check Options, Camera privacy settings in the Receiver.</p></div>
+  </div>
+</section>
+
+<section class="download" id="download">
+  <h2>Download Kvanity 2.2.0</h2>
+  <div class="apps">
+    <a class="send" href="https://github.com/OguzcanOzdemir/Kvanity/raw/fe4ed745aeb19054a4986742cafc8e17f1987f52/release/KvanitySender.exe">
+      <img src="sender.svg" alt="" width="72" height="72">
+      <span><strong>Kvanity Sender</strong>For the PC that has the data. 0.8 MB</span>
+    </a>
+    <a class="receive" href="https://github.com/OguzcanOzdemir/Kvanity/raw/fe4ed745aeb19054a4986742cafc8e17f1987f52/release/KvanityReceiver.exe">
+      <img src="receiver.svg" alt="" width="72" height="72">
+      <span><strong>Kvanity Receiver</strong>For the PC with the camera. 1.5 MB</span>
+    </a>
+  </div>
+  <p>Windows 10 or 11 with .NET Framework 4.7.2 or later, which current versions include.</p>
+</section>
+</main>
+
+<footer>
+  <p><a href="https://github.com/OguzcanOzdemir/Kvanity">Source code on GitHub</a></p>
+  <p>Built with ZXing.Net and FlashCap.</p>
+</footer>
+<script src="codes.js"></script>
+<script src="site.js"></script>
+</body>
+</html>

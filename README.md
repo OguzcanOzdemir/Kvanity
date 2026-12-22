@@ -8,6 +8,8 @@
 Moves text and small files between two Windows PCs that share no network. One screen shows a
 stream of QR codes, the other PC reads them with its camera.
 
+Website: <https://oguzcanozdemir.github.io/Kvanity/>
+
 | App | Runs on | Download |
 |---|---|---|
 | **Kvanity Sender** | the PC that has the data | [`release/KvanitySender.exe`](release/KvanitySender.exe) |
@@ -23,10 +25,10 @@ Each app is a single exe with nothing to install. They need Windows 10 or 11 wit
 3. Press **Start sending** and point the camera at that screen. All the codes should fit in the picture.
 4. When the Receiver shows **Received**, copy or save the result and stop the Sender.
 
-Files can be up to 20 MB, but this is made for small ones. **Codes at once**
-in the Sender shows 1, 2, 4 or 8 codes side by side. Full screen makes them larger and easier to read. At *Balanced* that is about 1 KB
-a second with one code and up to 8 KB with eight. If the camera is weak or far away, use fewer.
-The Receiver finds them by itself and can be limited to 4, 2 or 1.
+Files can be up to 20 MB, but this is made for small ones. The Sender starts with one large code at
+a time, about 1 KB a second at *Balanced* and 4 KB at *Fast*. **Codes at once** can show 2, 4 or 8
+side by side. Smaller codes are harder to read, so use them with a sharp camera held close, or in
+full screen. The Receiver finds them by itself and can be limited to 4, 2 or 1.
 
 | Sender shortcut | |
 |---|---|
@@ -60,5 +62,6 @@ remembers what worked. If none gives a picture, close other apps that use the ca
 - `tests/ProtocolTests`: loss and corruption tests on the protocol, and reading several codes through a simulated camera
 - `tests/end-to-end.ps1`: sends a file from one real app to the other on Windows
 - `tools/make_logo.py`: draws the logo and icons
+- `docs`: the website. `tools/SiteCodes` makes the live codes on it
 
 Uses [ZXing.Net](https://github.com/micjahn/ZXing.Net) and [FlashCap](https://github.com/kekyo/FlashCap).
