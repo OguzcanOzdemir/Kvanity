@@ -37,19 +37,19 @@ namespace Kvanity
         {
             get
             {
-                if (Kind == CameraKind.Windows) return "Windows Kamera";
-                if (Kind == CameraKind.TestFolder) return "Test klasörü";
+                if (Kind == CameraKind.Windows) return "Windows Camera";
+                if (Kind == CameraKind.TestFolder) return "Test folder";
                 switch (Descriptor.DeviceType)
                 {
-                    case DeviceTypes.MediaFoundation: return "Yedek: Media Foundation";
-                    case DeviceTypes.DirectShow: return "Yedek: DirectShow";
-                    case DeviceTypes.VideoForWindows: return "Yedek: VFW";
-                    default: return "Yedek: " + Descriptor.DeviceType;
+                    case DeviceTypes.MediaFoundation: return "Media Foundation";
+                    case DeviceTypes.DirectShow: return "DirectShow";
+                    case DeviceTypes.VideoForWindows: return "VFW";
+                    default: return Descriptor.DeviceType.ToString();
                 }
             }
         }
 
-        public override string ToString() => Name + "   [" + Backend + "]";
+        public override string ToString() => Name + " (" + Backend + ")";
     }
 
     public sealed class FormatInfo
@@ -77,7 +77,7 @@ namespace Kvanity
     public sealed class CameraAccessDeniedException : Exception
     {
         public CameraAccessDeniedException(Exception inner)
-            : base("Windows bu uygulamanın kameraya erişmesini engelliyor (gizlilik ayarı).", inner) { }
+            : base("Windows is blocking this app from using the camera (privacy setting).", inner) { }
     }
 
     /// <summary>
@@ -106,7 +106,7 @@ namespace Kvanity
             }
             catch (Exception ex)
             {
-                log?.AppendLine("  Windows kamera listesi alınamadı: " + ex.GetType().Name + ": " + ex.Message);
+                log?.AppendLine("  Windows camera list failed: " + ex.GetType().Name + ": " + ex.Message);
             }
 
             // 2) Yedek: FlashCap (Media Foundation, DirectShow)
@@ -118,10 +118,10 @@ namespace Kvanity
             if (result.Count == 0 && fc.Count == 0)
             {
                 try { fc.AddRange(new CaptureDevices().EnumerateDescriptors()); }
-                catch (Exception ex) { log?.AppendLine("  Varsayılan: " + ex.Message); }
+                catch (Exception ex) { log?.AppendLine("  Default: " + ex.Message); }
             }
             foreach (var d in fc)
-                log?.AppendLine($"  Yedek aygıt: {d.Name} [{d.DeviceType}] – {d.Characteristics.Count(Usable)} biçim");
+                log?.AppendLine($"  Fallback device: {d.Name} [{d.DeviceType}] – {d.Characteristics.Count(Usable)} formats");
 
             result.AddRange(fc
                 .Where(d => d.Characteristics.Any(Usable))
@@ -139,12 +139,12 @@ namespace Kvanity
         public static List<FormatInfo> ListFormats(CameraInfo cam)
         {
             if (cam.Kind == CameraKind.TestFolder)
-                return new List<FormatInfo> { new FormatInfo { Label = "Dosyalar, 15 fps" } };
+                return new List<FormatInfo> { new FormatInfo { Label = "Files, 15 fps" } };
             if (cam.Kind == CameraKind.Windows)
             {
                 return new List<FormatInfo>
                 {
-                    new FormatInfo { Label = "Otomatik (≈1280×720)" },
+                    new FormatInfo { Label = "Automatic" },
                     new FormatInfo { Label = "640×480", TargetWidth = 640, TargetHeight = 480 },
                     new FormatInfo { Label = "1280×720", TargetWidth = 1280, TargetHeight = 720 },
                     new FormatInfo { Label = "1920×1080", TargetWidth = 1920, TargetHeight = 1080 },
@@ -249,7 +249,7 @@ namespace Kvanity
             Bitmap bmp = null;
             try
             {
-                if (w <= 0 || h <= 0 || pixels.Length < w * h * 4) throw new InvalidOperationException($"Geçersiz kare boyutu {w}×{h}, {pixels.Length} bayt");
+                if (w <= 0 || h <= 0 || pixels.Length < w * h * 4) throw new InvalidOperationException($"Invalid frame size {w}×{h}, {pixels.Length} bytes");
                 int stride = pixels.Length / h;
                 bmp = new Bitmap(w, h, PixelFormat.Format24bppRgb);
                 var dd = bmp.LockBits(new Rectangle(0, 0, w, h), ImageLockMode.WriteOnly, PixelFormat.Format24bppRgb);
@@ -294,8 +294,8 @@ namespace Kvanity
         {
             var files = Directory.GetFiles(dir).Where(f => new[] { ".png", ".jpg", ".jpeg", ".bmp" }
                 .Contains(Path.GetExtension(f).ToLowerInvariant())).OrderBy(f => f).ToArray();
-            if (files.Length == 0) throw new InvalidOperationException("Test klasöründe resim yok: " + dir);
-            StartInfo = $"Test klasörü, {files.Length} resim";
+            if (files.Length == 0) throw new InvalidOperationException("No images in the test folder: " + dir);
+            StartInfo = $"Test folder, {files.Length} images";
             var t = new Thread(() =>
             {
                 for (int i = 0; _running; i = (i + 1) % files.Length)
@@ -308,7 +308,7 @@ namespace Kvanity
                     }
                     Thread.Sleep(66);
                 }
-            }) { IsBackground = true, Name = "Kvanity test kamera" };
+            }) { IsBackground = true, Name = "Kvanity test camera" };
             t.Start();
         }
 
@@ -337,7 +337,7 @@ namespace Kvanity
             catch (Exception ex)
             {
                 Interlocked.Increment(ref FramesFailed);
-                LastError = "Kare kopyalanamadı: " + ex.Message;
+                LastError = "Could not copy frame: " + ex.Message;
                 EndFrame(slot);
                 return;
             }
@@ -389,8 +389,8 @@ namespace Kvanity
             }
             if (src == null)
             {
-                string kind = Mjpeg.IsJpeg(data) ? "JPEG" : (data.Length > 1 && data[0] == 'B' && data[1] == 'M') ? "BMP" : "bilinmeyen";
-                LastError = $"Kare görüntüye çevrilemedi ({kind}, {data.Length} bayt): {err}";
+                string kind = Mjpeg.IsJpeg(data) ? "JPEG" : (data.Length > 1 && data[0] == 'B' && data[1] == 'M') ? "BMP" : "unknown";
+                LastError = $"Could not decode frame ({kind}, {data.Length} bytes): {err}";
                 return null;
             }
             using (src)

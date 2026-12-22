@@ -6,8 +6,8 @@
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
   <ItemGroup>
-    <Compile Include="../../src/Kvanity/Protocol.cs" Link="Protocol.cs" />
-    <Compile Include="../../src/Kvanity/Mjpeg.cs" Link="Mjpeg.cs" />
+    <Compile Include="../../src/Shared/Protocol.cs" Link="Protocol.cs" />
+    <Compile Include="../../src/Shared/Mjpeg.cs" Link="Mjpeg.cs" />
     <None Include="std_huffman.jpg" CopyToOutputDirectory="PreserveNewest" />
     <PackageReference Include="ZXing.Net" Version="0.16.11" />
   </ItemGroup>

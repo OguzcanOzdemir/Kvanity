@@ -1,34 +1,40 @@
 using System;
+using System.Globalization;
 using System.IO;
 using System.Reflection;
 using System.Runtime.CompilerServices;
+using System.Threading;
 using System.Windows.Forms;
 
 namespace Kvanity
 {
-    internal static class Program
+    /// <summary>Start-up shared by both apps: loads the embedded DLLs, then opens the window.</summary>
+    internal static class Bootstrap
     {
-        [STAThread]
-        private static void Main()
+        private static readonly object LoadLock = new object();
+
+        public static void Run(Func<Form> createWindow)
         {
-            // Bagimli DLL'ler exe'nin icine gomulu; diskte bulunmazlarsa buradan yuklenir.
+            // Must be registered before any type from an embedded DLL is touched.
             AppDomain.CurrentDomain.AssemblyResolve += ResolveEmbedded;
-            Run();
+            RunWindow(createWindow);
         }
 
         [MethodImpl(MethodImplOptions.NoInlining)]
-        private static void Run()
+        private static void RunWindow(Func<Form> createWindow)
         {
+            // The interface is English on every PC, so numbers and dates are too.
+            CultureInfo.DefaultThreadCurrentCulture = Thread.CurrentThread.CurrentCulture = CultureInfo.InvariantCulture;
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
             Application.ThreadException += (s, e) => ShowError(e.Exception);
             AppDomain.CurrentDomain.UnhandledException += (s, e) => ShowError(e.ExceptionObject as Exception);
-            Application.Run(new MainForm());
+            Application.Run(createWindow());
         }
 
         private static void ShowError(Exception ex)
         {
-            try { MessageBox.Show(ex?.ToString() ?? "Bilinmeyen hata", "Kvanity - Hata", MessageBoxButtons.OK, MessageBoxIcon.Error); }
+            try { MessageBox.Show(ex?.ToString() ?? "Unknown error", "Kvanity", MessageBoxButtons.OK, MessageBoxIcon.Error); }
             catch { }
         }
 
@@ -58,11 +64,16 @@ namespace Kvanity
 
         private static Assembly ResolveEmbedded(object sender, ResolveEventArgs args)
         {
+            lock (LoadLock) return ResolveCore(args);
+        }
+
+        private static Assembly ResolveCore(ResolveEventArgs args)
+        {
             string name = new AssemblyName(args.Name).Name;
             foreach (var a in AppDomain.CurrentDomain.GetAssemblies())
                 if (a.GetName().Name == name) return a;
 
-            var self = typeof(Program).Assembly;
+            var self = typeof(Bootstrap).Assembly;
             using (Stream s = self.GetManifestResourceStream("embedded." + name + ".dll"))
             {
                 if (s == null) return LoadFrameworkVersion(args.Name);

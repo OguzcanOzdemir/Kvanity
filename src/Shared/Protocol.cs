@@ -123,7 +123,7 @@ namespace Kvanity
                 while ((n = ds.Read(buf, 0, buf.Length)) > 0)
                 {
                     outMs.Write(buf, 0, n);
-                    if (outMs.Length > expectedLength) throw new InvalidDataException("Beklenenden uzun veri");
+                    if (outMs.Length > expectedLength) throw new InvalidDataException("Data longer than expected");
                 }
                 return outMs.ToArray();
             }
@@ -253,7 +253,7 @@ namespace Kvanity
 
             Total = Math.Max(1, (packed.Length + chunkSize - 1) / chunkSize);
             if (Total > Protocol.MaxFrames)
-                throw new InvalidOperationException("Veri bu parça boyutu için çok büyük. Daha büyük parça boyutu seçin veya daha küçük veri gönderin.");
+                throw new InvalidOperationException("This is too large for the selected code density. Choose a denser setting or send something smaller.");
 
             var rnd = new byte[4];
             using (var rng = RandomNumberGenerator.Create()) rng.GetBytes(rnd);
@@ -319,11 +319,11 @@ namespace Kvanity
 
         public override string ToString()
         {
-            string t = Time.ToString("HH:mm:ss");
-            if (IsFile) return $"{t}  📄 {Name}  ({Util.FormatSize(Data.Length)})";
+            string t = Time.ToString("HH:mm");
+            if (IsFile) return $"{t}   {Name}  ({Util.FormatSize(Data.Length)})";
             string s = Text.Replace("\r", " ").Replace("\n", " ");
-            if (s.Length > 60) s = s.Substring(0, 60) + "…";
-            return $"{t}  ✎ {s}";
+            if (s.Length > 48) s = s.Substring(0, 48) + "…";
+            return $"{t}   {s}";
         }
     }
 
@@ -416,13 +416,13 @@ namespace Kvanity
             {
                 var h = s.Header;
                 int len = s.Chunks.Sum(c => c.Length);
-                if (len != h.PackedLength) throw new InvalidDataException($"Paket boyutu uyuşmuyor ({len} ≠ {h.PackedLength})");
+                if (len != h.PackedLength) throw new InvalidDataException($"Packet size mismatch ({len} ≠ {h.PackedLength})");
                 var packed = new byte[len];
                 int off = 0;
                 foreach (var c in s.Chunks) { Buffer.BlockCopy(c, 0, packed, off, c.Length); off += c.Length; }
                 byte[] data = h.Compressed ? Protocol.Inflate(packed, h.OriginalLength) : packed;
-                if (data.Length != h.OriginalLength) throw new InvalidDataException("Veri boyutu uyuşmuyor");
-                if (!Protocol.Sha256(data).SequenceEqual(h.Sha256)) throw new InvalidDataException("SHA-256 doğrulaması başarısız");
+                if (data.Length != h.OriginalLength) throw new InvalidDataException("Data size mismatch");
+                if (!Protocol.Sha256(data).SequenceEqual(h.Sha256)) throw new InvalidDataException("SHA-256 check failed");
 
                 _completed.Add(s.Id);
                 _sessions.Remove(s.Id);

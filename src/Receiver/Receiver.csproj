@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <AssemblyName>KvanityReceiver</AssemblyName>
+    <AssemblyTitle>Kvanity Receiver</AssemblyTitle>
+    <Description>Receives text and files from QR codes through the camera</Description>
+    <ApplicationIcon>..\..\assets\receiver.ico</ApplicationIcon>
+  </PropertyGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="..\..\assets\receiver.ico" LogicalName="app.ico" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="FlashCap" Version="1.14.0" />
+    <PackageReference Include="Microsoft.Windows.SDK.Contracts" Version="10.0.19041.1" />
+  </ItemGroup>
+</Project>

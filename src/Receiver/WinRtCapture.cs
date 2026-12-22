@@ -30,7 +30,7 @@ namespace Kvanity
             foreach (var g in groups)
             {
                 var colors = g.SourceInfos.Where(i => i.SourceKind == MediaFrameSourceKind.Color).ToList();
-                log?.AppendLine($"  Windows grubu: {g.DisplayName} – kaynaklar: " +
+                log?.AppendLine($"  Windows group: {g.DisplayName} – sources: " +
                     string.Join(", ", g.SourceInfos.Select(i => i.SourceKind + "/" + i.MediaStreamType)));
                 var pick = colors.FirstOrDefault(i => i.MediaStreamType == MediaStreamType.VideoPreview)
                            ?? colors.FirstOrDefault(i => i.MediaStreamType == MediaStreamType.VideoRecord)
@@ -44,14 +44,14 @@ namespace Kvanity
         public async Task StartAsync(CameraInfo cam, FormatInfo fmt)
         {
             var group = await MediaFrameSourceGroup.FromIdAsync(cam.GroupId);
-            if (group == null) throw new InvalidOperationException("Kamera artık bulunamıyor. “Yenile”ye basın.");
+            if (group == null) throw new InvalidOperationException("The camera is no longer connected.");
 
             MediaCapture mc = null;
             bool exclusive = true;
             foreach (var mode in new[] { MediaCaptureSharingMode.ExclusiveControl, MediaCaptureSharingMode.SharedReadOnly })
             {
                 mc = new MediaCapture();
-                mc.Failed += (s, e) => _o.LastError = $"Kamera hatası: {e.Message} (0x{e.Code:X8})";
+                mc.Failed += (s, e) => _o.LastError = $"Camera error: {e.Message} (0x{e.Code:X8})";
                 try
                 {
                     await mc.InitializeAsync(new MediaCaptureInitializationSettings
@@ -73,7 +73,7 @@ namespace Kvanity
                 {
                     mc.Dispose();
                     mc = null;
-                    _o.LastError = $"Başlatma ({mode}): {ex.Message}";
+                    _o.LastError = $"Start ({mode}): {ex.Message}";
                     if (mode == MediaCaptureSharingMode.SharedReadOnly) throw;
                     // Kamera baska bir uygulamada aciksa paylasimli modu dene
                 }
@@ -82,7 +82,7 @@ namespace Kvanity
 
             if (!mc.FrameSources.TryGetValue(cam.SourceId, out var source))
                 source = mc.FrameSources.Values.FirstOrDefault(s => s.Info.SourceKind == MediaFrameSourceKind.Color);
-            if (source == null) throw new InvalidOperationException("Kameranın renkli görüntü kaynağı bulunamadı.");
+            if (source == null) throw new InvalidOperationException("The camera has no colour video source.");
 
             if (exclusive)
             {
@@ -90,21 +90,21 @@ namespace Kvanity
                 if (chosen != null)
                 {
                     try { await source.SetFormatAsync(chosen); }
-                    catch (Exception ex) { _o.LastError = "Biçim ayarlanamadı: " + ex.Message; }
+                    catch (Exception ex) { _o.LastError = "Could not set format: " + ex.Message; }
                 }
             }
             var cur = source.CurrentFormat;
-            _o.StartInfo = $"Windows Kamera, {(exclusive ? "özel" : "paylaşımlı")} mod, " +
+            _o.StartInfo = $"Windows Camera, {(exclusive ? "exclusive" : "shared")} mode, " +
                         (cur?.VideoFormat != null ? $"{cur.VideoFormat.Width}×{cur.VideoFormat.Height} {cur.Subtype} " +
-                         $"{(cur.FrameRate.Denominator == 0 ? 0 : (double)cur.FrameRate.Numerator / cur.FrameRate.Denominator):0.#} fps" : "biçim bilinmiyor");
+                         $"{(cur.FrameRate.Denominator == 0 ? 0 : (double)cur.FrameRate.Numerator / cur.FrameRate.Denominator):0.#} fps" : "unknown format");
 
             _reader = await mc.CreateFrameReaderAsync(source, MediaEncodingSubtypes.Bgra8);
             _reader.AcquisitionMode = MediaFrameReaderAcquisitionMode.Realtime;
             _reader.FrameArrived += OnWindowsFrame;
             var status = await _reader.StartAsync();
             if (status != MediaFrameReaderStartStatus.Success)
-                throw new InvalidOperationException("Kamera akışı başlatılamadı: " + status +
-                    (status == MediaFrameReaderStartStatus.ExclusiveControlNotAvailable ? " (kamera başka bir uygulamada açık)" : ""));
+                throw new InvalidOperationException("Could not start the camera stream: " + status +
+                    (status == MediaFrameReaderStartStatus.ExclusiveControlNotAvailable ? " (in use by another app)" : ""));
         }
 
         private static MediaFrameFormat ChooseWindowsFormat(MediaFrameSource source, FormatInfo fmt)
@@ -144,7 +144,7 @@ namespace Kvanity
                     SoftwareBitmap owned = null;
                     if (sb == null && vf?.Direct3DSurface != null)
                         sb = owned = SoftwareBitmap.CreateCopyFromSurfaceAsync(vf.Direct3DSurface, BitmapAlphaMode.Ignore).AsTask().GetAwaiter().GetResult();
-                    if (sb == null) throw new InvalidOperationException("Karede görüntü verisi yok");
+                    if (sb == null) throw new InvalidOperationException("Frame has no image data");
 
                     if (sb.BitmapPixelFormat != BitmapPixelFormat.Bgra8)
                     {
@@ -162,7 +162,7 @@ namespace Kvanity
                 catch (Exception ex)
                 {
                     _o.CountFailed();
-                    _o.LastError = "Kare okunamadı: " + ex.Message;
+                    _o.LastError = "Could not read frame: " + ex.Message;
                     _o.EndFrame(slot);
                     return;
                 }

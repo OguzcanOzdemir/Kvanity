@@ -12,11 +12,24 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '8.0.x'
-      - name: Protokol testleri
+      - name: Protocol tests
         run: dotnet run -c Release --project tests/ProtocolTests
-      - name: Kvanity.exe derle
-        run: dotnet build src/Kvanity/Kvanity.csproj -c Release
+      - name: Build Sender
+        run: dotnet build src/Sender/Sender.csproj -c Release
+      - name: Build Receiver
+        run: dotnet build src/Receiver/Receiver.csproj -c Release
       - uses: actions/upload-artifact@v4
         with:
           name: Kvanity
-          path: src/Kvanity/bin/Release/net472/Kvanity.exe
+          path: |
+            src/Sender/bin/Release/net472/KvanitySender.exe
+            src/Receiver/bin/Release/net472/KvanityReceiver.exe
+      - name: Send a file from one app to the other
+        shell: powershell
+        timeout-minutes: 6
+        run: ./tests/end-to-end.ps1
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screenshots
+          path: shots/*.png

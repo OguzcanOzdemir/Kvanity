@@ -1,62 +1,60 @@
-# Kvanity – QR ile Ağsız Veri Transferi
+<p>
+  <img src="assets/sender.svg" width="72" alt="Kvanity Sender logo">
+  <img src="assets/receiver.svg" width="72" alt="Kvanity Receiver logo">
+</p>
 
-Aralarında **hiçbir ağ bağlantısı olmayan** iki Windows bilgisayar arasında küçük metin ve
-dosyaları **ekranda akan QR kodları + web kamerası** ile aktaran tek dosyalık (.exe) uygulama.
+# Kvanity
 
-İki bilgisayarda da aynı `Kvanity.exe` çalışır: biri **GÖNDER**, diğeri **AL** sekmesinde.
+Moves text and small files between two Windows PCs that share no network. One screen shows a
+stream of QR codes, the other PC reads them with its camera.
 
-## Kurulum
+| App | Runs on | Download |
+|---|---|---|
+| **Kvanity Sender** | the PC that has the data | [`release/KvanitySender.exe`](release/KvanitySender.exe) |
+| **Kvanity Receiver** | the PC with the camera | [`release/KvanityReceiver.exe`](release/KvanityReceiver.exe) |
 
-Kurulum yok. `release/Kvanity.exe` dosyasını iki bilgisayara kopyalayıp çalıştırın.
+Each app is a single exe with nothing to install. They need Windows 10 or 11 with .NET Framework
+4.7.2 or later, which current versions of both include.
 
-* Windows 10 / 11 (içinde hazır gelen .NET Framework 4.7.2+ yeterli; ek bir şey kurmaya gerek yok)
-* Alıcı bilgisayarda bir web kamerası (dahili veya USB)
-* Tüm kütüphaneler exe'nin içine gömülüdür (~1.3 MB)
+## Use
 
-## Kullanım
+1. Open **Kvanity Receiver**. The camera starts by itself.
+2. Open **Kvanity Sender** on the other PC. Type or paste text, or drop a file on the window.
+3. Press **Start sending** and point the camera at that screen. The code should fill most of the picture.
+4. When the Receiver shows **Received**, copy or save the result and stop the Sender.
 
-**Gönderen bilgisayar**
-1. `GÖNDER` sekmesinde metni yazın ya da “Dosya gönder”i seçip dosyayı seçin (veya sürükleyip bırakın).
-2. `▶ GÖNDERMEYE BAŞLA`ya basın. Ekranda QR kodlar sırayla değişmeye başlar.
-3. Daha büyük görüntü için `Tam ekran (F11)` kullanın (Esc ile çıkılır).
-4. Alıcıda “TAMAMLANDI” görünene kadar açık bırakın. Kareler döngüyle tekrar edilir.
+Files can be up to 20 MB, but this is made for small ones. *Balanced* carries at most about 1 KB a second.
 
-**Alan bilgisayar**
-1. `AL` sekmesinde kamerayı ve çözünürlüğü seçip `▶ KAMERAYI BAŞLAT`a basın.
-2. Kamerayı gönderen ekrana tutun (QR kod görüntünün büyük kısmını kaplasın, parlama olmasın).
-3. İlerleme çubuğu dolar; bittiğinde ses çalar ve “✔ TAMAMLANDI – veri doğrulandı” yazar.
-4. Metni `Panoya kopyala` ile alın ya da `Kaydet…` ile dosyaya yazın.
-
-## Veri bütünlüğü (kayıp / bozulma kontrolü)
-
-| Katman | Ne yapar |
+| Sender shortcut | |
 |---|---|
-| QR Reed-Solomon hata düzeltme (L/M/Q/H) | Kısmi bulanıklık, parlama, piksel hatalarını düzeltir |
-| Kare başına **CRC32** | Yanlış okunan kareyi tamamen reddeder |
-| Oturum kimliği (rastgele 32 bit) | Önceki/başka bir gönderimin kareleri karışmaz |
-| Kare numarası + toplam kare sayısı | Kareler herhangi bir sırayla gelebilir, tekrarlar yok sayılır |
-| **Döngüsel gönderim** | Kaçırılan kareler bir sonraki turda yakalanır |
-| Her turda değişen QR deseni (varyant + karıştırma) | Okuyucunun nadiren çözemediği bir desen kalıcı engel olmaz |
-| Tüm veri üzerinde **SHA-256** | Birleştirilen veri, gönderilenle bit-bit aynı değilse kabul edilmez ve yeniden toplanır |
-| Deflate sıkıştırma | Metinlerde kare sayısını ciddi ölçüde azaltır |
+| `Ctrl+Enter` | Start sending |
+| `F11` | Full screen |
+| `Space`, `Left`, `Right`, `Esc` in full screen | Pause, slower, faster, close |
 
-Alıcı ekranında **eksik kare listesi** görünür (ör. `3,7,10-12`). Çok uzun aktarımlarda bu liste,
-gönderendeki “Sadece şu kareleri gönder” kutusuna yazılarak yalnızca eksikler tekrar gösterilebilir.
+Both apps have Light, Dark and Midnight themes, or follow Windows.
 
-## Ayarlar ve ipuçları
+## How nothing gets lost
 
-* **Kare yoğunluğu**: Kare başına bayt. Kamera kötüyse / uzaktaysa düşük, iyi kamerada yüksek seçin.
-* **Hız**: Saniyedeki QR sayısı. Alıcıdaki “Okunan QR/sn” değerinin biraz altında tutmak en verimlisidir (genelde 3–8).
-* **Hata düzeltme**: Varsayılan M. Parlama/yansıma çoksa Q veya H.
-* Yaklaşık hız: Orta yoğunluk + 4 kare/sn ≈ 1 KB/sn (metinlerde sıkıştırma ile daha fazla).
-* Ekran parlaklığını artırın, odayı aşırı karanlık yapmayın, kamerayı ekrana dik tutun.
+- Codes repeat in a loop, so a missed code is picked up on a later round. They can arrive in any order.
+- Every code carries a CRC32, a session number and its own position. A misread code is thrown away.
+- Each round draws the same data as a different pattern, so one pattern the camera cannot read never blocks a transfer.
+- The result is accepted only if its SHA-256 matches the original. Otherwise it is collected again.
+- For long transfers the Receiver lists the missing codes. Type them into the Sender to show only those.
 
-## Teknik
+## No picture from the camera?
 
-* C# / WinForms, .NET Framework 4.7.2 (`src/Kvanity`)
-* QR üretimi ve çözümü: [ZXing.Net](https://github.com/micjahn/ZXing.Net), kamera: [FlashCap](https://github.com/kekyo/FlashCap) (DirectShow)
-* Kare formatı ve protokol: `src/Kvanity/Protocol.cs`
-* Testler: `tests/ProtocolTests` (gerçek QR üretip ZXing ile çözerek kayıp/bozulma senaryolarını dener)
+The Receiver tries the Windows camera interface, Media Foundation and DirectShow in turn and
+remembers what worked. If none gives a picture, close other apps that use the camera and check
+**Options > Camera privacy settings**. **Options > Copy diagnostic report** collects the details.
 
-Derleme: `dotnet build src/Kvanity/Kvanity.csproj -c Release` → `src/Kvanity/bin/Release/net472/Kvanity.exe`
-(ya da `./build.sh`). GitHub Actions her push'ta Windows üzerinde derleyip exe'yi artifact olarak yükler.
+## Build
+
+`./build.sh`, or `dotnet build` on `src/Sender/Sender.csproj` and `src/Receiver/Receiver.csproj`.
+
+- `src/Shared`: protocol, QR drawing and reading, themes and controls
+- `src/Sender`, `src/Receiver`: the two apps
+- `tests/ProtocolTests`: loss and corruption tests on the protocol
+- `tests/end-to-end.ps1`: sends a file from one real app to the other on Windows
+- `tools/make_logo.py`: draws the logo and icons
+
+Uses [ZXing.Net](https://github.com/micjahn/ZXing.Net) and [FlashCap](https://github.com/kekyo/FlashCap).

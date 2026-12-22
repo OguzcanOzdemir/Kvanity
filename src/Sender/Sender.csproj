@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <AssemblyName>KvanitySender</AssemblyName>
+    <AssemblyTitle>Kvanity Sender</AssemblyTitle>
+    <Description>Shows text and files as a stream of QR codes</Description>
+    <ApplicationIcon>..\..\assets\sender.ico</ApplicationIcon>
+  </PropertyGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="..\..\assets\sender.ico" LogicalName="app.ico" />
+  </ItemGroup>
+</Project>
