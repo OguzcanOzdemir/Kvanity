@@ -185,8 +185,9 @@ namespace Kvanity
             }
             else
             {
-                title = "Camera is off";
-                info = "Start the camera to receive.";
+                bool none = _camera.Items.Count == 0 && !_refreshing;
+                title = none ? "No camera" : _camSwitching || _refreshing ? "Getting ready" : "Camera is off";
+                info = none ? "Kvanity Receiver needs a camera to read the codes." : _camSwitching || _refreshing ? "The camera is starting." : "Start the camera to receive.";
             }
 
             bool relayout = _info.Text != info || _missing.Text != missing;

@@ -2,10 +2,17 @@
 # camera, and the file the Receiver saves must match the original. Screenshots go to shots/.
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing, UIAutomationClient, UIAutomationTypes
+Add-Type @'
+using System; using System.Runtime.InteropServices;
+public static class Mouse {
+  [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+  [DllImport("user32.dll")] public static extern void mouse_event(uint flags, uint x, uint y, uint data, UIntPtr extra);
+}
+'@
 $root = Split-Path $PSScriptRoot
 $shots = New-Item -ItemType Directory -Force "$root\shots"
 $cam = New-Item -ItemType Directory -Force "$env:TEMP\kvanity-camera"
-if (Get-Command Set-DisplayResolution -ErrorAction SilentlyContinue) { Set-DisplayResolution -Width 1600 -Height 1000 -Force -ErrorAction SilentlyContinue; Start-Sleep 2 }
+if (Get-Command Set-DisplayResolution -ErrorAction SilentlyContinue) { Set-DisplayResolution -Width 1920 -Height 1080 -Force -ErrorAction SilentlyContinue; Start-Sleep 2 }
 
 function Grab($path) {
   $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
@@ -38,7 +45,10 @@ function Find($p, $name, $seconds = 10) {
 }
 function Press($p, $name, $seconds = 10) {
   $e = Find $p $name $seconds
-  $e.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+  $r = $e.Current.BoundingRectangle
+  [void][Mouse]::SetCursorPos($r.X + $r.Width / 2, $r.Y + $r.Height / 2)
+  Start-Sleep -Milliseconds 200
+  [Mouse]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); [Mouse]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero)
   Start-Sleep 1
 }
 
