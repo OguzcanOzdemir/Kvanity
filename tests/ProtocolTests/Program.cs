@@ -150,20 +150,22 @@ Check(true, "20000 rastgele/cop QR metni cokmeden islendi (CRC reddi: " + rx2.Cr
 {
     var big = new byte[60000];
     new Random(5).NextBytes(big);
-    foreach (var (n, chunk, least) in new[] { (1, 300, 80), (2, 500, 80), (4, 300, 90), (8, 300, 90), (8, 160, 90) })
+    foreach (var (n, chunk, least, w, h) in new[] { (1, 300, 80, 1280, 720), (2, 500, 80, 1280, 720), (4, 300, 90, 1280, 720), (8, 300, 90, 1280, 720), (8, 160, 90, 1280, 720),
+                                                    (1, 300, 80, 1920, 1080), (4, 300, 90, 1920, 1080), (8, 300, 90, 1920, 1080), (8, 160, 90, 1920, 1080), (4, 80, 90, 1920, 1080) })
     {
         var p = new OutgoingPacket(big, true, "x.bin", chunk);
         var r = new Random(3);
-        int got = 0, all = 0, wrong = 0;
+        int got = 0, all = 0, wrong = 0, details = 0;
         for (int k = 0; k < 8; k++)
         {
-            var texts = Enumerable.Range(0, n).Select(i => p.Qr(k * n + i, (byte)k)).ToList();
+            var texts = Enumerable.Range(0, n).Select(i => p.Qr(i == k % n && (n > 1 || k % 2 == 0) ? -1 : k * n + i, (byte)k)).ToList();
             var codes = texts.Select(t => Sim.Qr(t, ErrorCorrectionLevel.M)).ToList();
-            var photo = Sim.Camera(Sim.Screen(codes, 1920, 1080), 1920, 1080, 1280, 720, 0.85, 2, 0.04, k % 2 == 0 ? 0.7 : 1.1, 4, r);
-            var read = MultiQrReader.Read(photo, 1280, 720, 8);
+            var photo = Sim.Camera(Sim.Screen(codes, 1920, 1080), 1920, 1080, w, h, 0.85, 2, 0.04, k % 2 == 0 ? 0.7 : 1.1, 4, r);
+            var read = MultiQrReader.Read(photo, w, h, 8);
+            details += read.Count(t => Protocol.TryParse(t)?.Type == Protocol.TypeHeader);
             got += read.Count(texts.Contains); wrong += read.Count(t => !texts.Contains(t)); all += n;
         }
-        Check(100 * got >= least * all && wrong == 0, $"{n} codes at once, {chunk} B each: {got}/{all} read from the camera");
+        Check(100 * got >= least * all && wrong == 0 && details >= (n > 1 ? 7 : 3), $"{n} codes at once, {chunk} B each, {w}x{h}: {got}/{all} read, details code {details} times");
     }
     var noise = new byte[1280 * 720];
     new Random(1).NextBytes(noise);

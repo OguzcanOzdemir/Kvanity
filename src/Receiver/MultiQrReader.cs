@@ -14,10 +14,20 @@ namespace Kvanity
     /// </summary>
     public static class MultiQrReader
     {
-        private const int Block = 5;            // px; smaller than the white gap between two codes
+        // Block sizes in px. Small ones keep close codes apart, large ones hold together a code with big squares.
+        private static readonly int[] Blocks = { 5, 10, 20 };
         private const int MinSide = 60;         // px; anything smaller cannot be a readable code
 
-        private struct Box { public int X, Y, W, H; }
+        private struct Box { public int X, Y, W, H; public bool Read; }
+
+        private static bool Overlaps(Box a, Box b)
+        {
+            int cx = b.X + b.W / 2, cy = b.Y + b.H / 2, ax = a.X + a.W / 2, ay = a.Y + a.H / 2;
+            return cx > a.X && cx < a.X + a.W && cy > a.Y && cy < a.Y + a.H || ax > b.X && ax < b.X + b.W && ay > b.Y && ay < b.Y + b.H;
+        }
+
+        private static bool Same(Box a, Box b) =>
+            Math.Abs(a.X - b.X) <= 20 && Math.Abs(a.Y - b.Y) <= 20 && Math.Abs(a.X + a.W - b.X - b.W) <= 20 && Math.Abs(a.Y + a.H - b.Y - b.H) <= 20;
 
         private static readonly Dictionary<DecodeHintType, object> Hints = new Dictionary<DecodeHintType, object>
         {
@@ -27,28 +37,35 @@ namespace Kvanity
         public static List<string> Read(byte[] grey, int w, int h, int max)
         {
             var found = new List<string>();
-            foreach (var b in FindCandidates(grey, w, h).OrderByDescending(b => b.W * b.H).Take(max * 2))
-            {
-                string text = ReadOne(grey, w, h, b);
-                if (text == null || found.Contains(text)) continue;
-                found.Add(text);
-                if (found.Count == max) break;
-            }
+            var done = new List<Box>();
+            foreach (int block in Blocks)
+                foreach (var b in FindCandidates(grey, w, h, block).OrderByDescending(b => b.W * b.H).Take(max * 2))
+                {
+                    // Skip a spot that is already read, and one that failed with the same outline.
+                    if (done.Any(d => d.Read ? Overlaps(d, b) : Same(d, b))) continue;
+                    var tried = b;
+                    string text = ReadOne(grey, w, h, b);
+                    tried.Read = text != null;
+                    done.Add(tried);
+                    if (text == null || found.Contains(text)) continue;
+                    found.Add(text);
+                    if (found.Count == max) return found;
+                }
             return found;
         }
 
         /// <summary>Groups of touching high-contrast blocks that are roughly square.</summary>
-        private static List<Box> FindCandidates(byte[] grey, int w, int h)
+        private static List<Box> FindCandidates(byte[] grey, int w, int h, int block)
         {
-            int bw = w / Block, bh = h / Block;
+            int bw = w / block, bh = h / block;
             var lo = new byte[bw * bh];
             var hi = new byte[bw * bh];
             for (int by = 0; by < bh; by++)
                 for (int bx = 0; bx < bw; bx++)
                 {
                     byte a = 255, z = 0;
-                    for (int y = by * Block; y < (by + 1) * Block; y++)
-                        for (int i = y * w + bx * Block, e = i + Block; i < e; i++)
+                    for (int y = by * block; y < (by + 1) * block; y++)
+                        for (int i = y * w + bx * block, e = i + block; i < e; i++)
                         {
                             byte v = grey[i];
                             if (v < a) a = v;
@@ -85,7 +102,7 @@ namespace Kvanity
                             stack.Push(k);
                         }
                 }
-                var b = new Box { X = x0 * Block, Y = y0 * Block, W = (x1 - x0 + 1) * Block, H = (y1 - y0 + 1) * Block };
+                var b = new Box { X = x0 * block, Y = y0 * block, W = (x1 - x0 + 1) * block, H = (y1 - y0 + 1) * block };
                 double ratio = b.W / (double)b.H;
                 if (b.W >= MinSide && b.H >= MinSide && ratio > 0.6 && ratio < 1.67 && n > 0.25 * (x1 - x0 + 1) * (y1 - y0 + 1)) boxes.Add(b);
             }
@@ -103,7 +120,7 @@ namespace Kvanity
 
         private static string ReadOne(byte[] grey, int w, int h, Box b)
         {
-            int pad = 2 * Block;
+            int pad = 10;
             int x0 = Math.Max(0, b.X - pad), y0 = Math.Max(0, b.Y - pad), x1 = Math.Min(w, b.X + b.W + pad), y1 = Math.Min(h, b.Y + b.H + pad);
             int cw = x1 - x0, ch = y1 - y0;
             var crop = new byte[cw * ch];
