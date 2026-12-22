@@ -76,7 +76,7 @@ function Transfer($name, $size, $codes, $senderTheme, $receiverTheme) {
   Grab "$shots\$tag-1-ready.png" $s
   Press $s 'Start sending'
   $until = (Get-Date).AddSeconds(28); $i = 0
-  while ((Get-Date) -lt $until) { Grab ("$cam\{0:000}.bmp" -f $i++) $s 40; Start-Sleep -Milliseconds 60 }
+  while ((Get-Date) -lt $until) { Grab ("$cam\{0:000}.bmp" -f $i++) $s; Start-Sleep -Milliseconds 60 }
   Write-Host "$name : $i camera frames"
   Grab "$shots\$tag-2-sending.png" $s
   Stop-Process $s
